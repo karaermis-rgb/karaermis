@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <PreferenceCategory app:title="Akıllı Tarama (Google tarayıcısı)">
+    <PreferenceCategory app:title="Google Tarayıcı">
         <ListPreference
             app:key="scanner_mode"
             app:title="Tarama modu"
@@ -17,10 +17,15 @@
         <Preference
             app:key="smart_note"
             app:selectable="false"
-            app:summary="Not: Google tarayıcısında flaş ve otomatik çekim her açılışta varsayılanla başlar; bunları tarama ekranındaki düğmelerden değiştirin. Tam kontrol için Manuel Kamera'yı kullanın." />
+            app:summary="Not: Google Tarayıcı'da flaş ve otomatik çekim her açılışta Google'ın varsayılanıyla başlar. Tam kontrol için Sürekli Tarama'yı kullanın." />
     </PreferenceCategory>
 
-    <PreferenceCategory app:title="Manuel Kamera">
+    <PreferenceCategory app:title="Sürekli Tarama (uygulamanın kamerası)">
+        <SwitchPreferenceCompat
+            app:key="auto_capture"
+            app:title="Otomatik çekim açık başlasın"
+            app:summary="Kapalıysa her sayfayı deklanşörle siz çekersiniz (kamera ekranından da değiştirilebilir)"
+            app:defaultValue="true" />
         <ListPreference
             app:key="flash_mode"
             app:title="Flaş başlangıç durumu"
@@ -57,10 +62,17 @@
             app:defaultValue="2480"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreferenceCompat
-            app:key="grayscale"
-            app:title="Siyah-beyaz kaydet"
-            app:summary="Renkli taramaları gri tonlamaya çevirir (fotokopi için uygun)"
-            app:defaultValue="false" />
+            app:key="enhance_default"
+            app:title="İyileştirme varsayılan açık"
+            app:summary="Gölgeyi ve sarı ışığı temizler, kâğıdı beyazlatır (Sürekli Tarama sayfalarında)"
+            app:defaultValue="true" />
+        <ListPreference
+            app:key="default_filter"
+            app:title="Varsayılan filtre"
+            app:entries="@array/filter_entries"
+            app:entryValues="@array/filter_values"
+            app:defaultValue="original"
+            app:useSimpleSummaryProvider="true" />
         <ListPreference
             app:key="pdf_page"
             app:title="PDF sayfa boyutu"

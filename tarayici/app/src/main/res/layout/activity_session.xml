@@ -11,45 +11,158 @@
         android:layout_height="?attr/actionBarSize"
         app:navigationIcon="@drawable/ic_close" />
 
+    <!-- Büyük önizleme -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#1F1F1F">
+
+        <ImageView
+            android:id="@+id/imgPreview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="Sayfa önizlemesi"
+            android:padding="8dp"
+            android:scaleType="fitCenter" />
+
+        <ProgressBar
+            android:id="@+id/previewProgress"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="center" />
+
+        <TextView
+            android:id="@+id/txtPageLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_margin="12dp"
+            android:background="@drawable/status_pill"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="8dp"
+            android:textColor="@color/white"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnDeletePage"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="12dp"
+            android:background="@drawable/status_pill"
+            android:contentDescription="Sayfayı sil"
+            android:src="@drawable/ic_delete"
+            app:tint="@color/white" />
+    </FrameLayout>
+
     <TextView
         android:id="@+id/txtHint"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingHorizontal="16dp"
-        android:paddingBottom="6dp"
-        android:textSize="16sp" />
+        android:paddingTop="6dp"
+        android:textSize="15sp" />
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/pageList"
+    <!-- Araçlar -->
+    <HorizontalScrollView
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:padding="8dp" />
+        android:layout_height="wrap_content"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingTop="6dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnEnhance"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:checkable="true"
+                android:minHeight="52dp"
+                android:text="İyileştir"
+                android:textSize="16sp"
+                app:icon="@drawable/ic_auto_awesome" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnFilter"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:minHeight="52dp"
+                android:textSize="16sp"
+                app:icon="@drawable/ic_photo_filter" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCrop"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:text="Kırp ve döndür"
+                android:textSize="16sp"
+                app:icon="@drawable/ic_crop" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Sayfa şeridi -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="8dp">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/thumbStrip"
+            android:layout_width="0dp"
+            android:layout_height="82dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/btnAddPage"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/status_pill"
+            android:contentDescription="Sayfa ekle"
+            android:src="@drawable/ic_add"
+            app:tint="@color/white" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
+        android:orientation="horizontal"
+        android:padding="12dp">
 
         <Button
-            android:id="@+id/btnAddPage"
+            android:id="@+id/btnDiscard"
             style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
             android:minHeight="60dp"
-            android:text="+ Sayfa ekle"
-            android:textSize="18sp" />
+            android:text="Taramaları sil"
+            android:textSize="17sp" />
 
         <Button
-            android:id="@+id/btnFinish"
+            android:id="@+id/btnSave"
             style="@style/Widget.Material3.Button"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="72dp"
-            android:textSize="20sp"
+            android:layout_weight="1"
+            android:minHeight="60dp"
+            android:textSize="17sp"
             app:icon="@drawable/ic_check"
             app:iconGravity="textStart" />
     </LinearLayout>

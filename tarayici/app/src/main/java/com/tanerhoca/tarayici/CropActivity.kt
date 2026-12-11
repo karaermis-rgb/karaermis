@@ -8,27 +8,26 @@ import android.view.View
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
 import java.util.concurrent.Executors
 
-/** Manuel kameradan gelen fotoğrafı elle kırpma ve döndürme ekranı. */
+/**
+ * Kırp ve döndür: köşeler orijinal fotoğraf üzerinde düzenlenir, böylece kırpma sonradan genişletilebilir.
+ */
 class CropActivity : AppCompatActivity() {
 
     companion object {
-        const val RESULT_PATH = "path"
-        private const val EXTRA_IN = "in"
-        private const val EXTRA_OUT = "out"
+        const val RESULT_ID = "id"
+        const val RESULT_CORNERS = "corners"
+        const val RESULT_ROTATION = "rotation"
+        private const val EXTRA_PAGE = "page"
 
-        fun intent(ctx: Context, input: File, output: File) =
-            Intent(ctx, CropActivity::class.java)
-                .putExtra(EXTRA_IN, input.path)
-                .putExtra(EXTRA_OUT, output.path)
+        fun intent(ctx: Context, page: ScanPage) =
+            Intent(ctx, CropActivity::class.java).putExtra(EXTRA_PAGE, page.toJson().toString())
     }
 
-    private lateinit var input: File
-    private lateinit var output: File
+    private lateinit var page: ScanPage
     private lateinit var cropView: CropView
     private lateinit var progress: ProgressBar
     private var preview: Bitmap? = null
@@ -39,29 +38,37 @@ class CropActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_crop)
 
-        input = File(intent.getStringExtra(EXTRA_IN)!!)
-        output = File(intent.getStringExtra(EXTRA_OUT)!!)
+        page = ScanPage.fromJson(org.json.JSONObject(intent.getStringExtra(EXTRA_PAGE)!!))
+        rotation = page.rotation
         cropView = findViewById(R.id.cropView)
         progress = findViewById(R.id.progress)
 
-        findViewById<Button>(R.id.btnRetake).setOnClickListener { retake() }
+        findViewById<Button>(R.id.btnCancel).setOnClickListener { setResult(RESULT_CANCELED); finish() }
         findViewById<Button>(R.id.btnRotate).setOnClickListener { rotate() }
-        findViewById<Button>(R.id.btnFull).setOnClickListener { cropView.resetCorners(0f) }
-        findViewById<Button>(R.id.btnOk).setOnClickListener { confirm() }
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = retake()
-        })
+        findViewById<Button>(R.id.btnAuto).setOnClickListener { autoDetect() }
+        findViewById<Button>(R.id.btnFull).setOnClickListener { cropView.setCorners(ScanPage.FULL) }
+        findViewById<Button>(R.id.btnOk).setOnClickListener {
+            setResult(
+                RESULT_OK, Intent()
+                    .putExtra(RESULT_ID, page.id)
+                    .putExtra(RESULT_CORNERS, cropView.corners.copyOf())
+                    .putExtra(RESULT_ROTATION, rotation)
+            )
+            finish()
+        }
 
         busy(true)
         io.execute {
-            val bmp = runCatching { ImageTools.decodeOriented(input, 1600) }.getOrNull()
+            val b = runCatching {
+                ImageTools.rotate(ImageTools.decodeOriented(File(page.original), 1600), rotation)
+            }.getOrNull()
             runOnUiThread {
                 busy(false)
-                if (bmp == null) {
-                    Toast.makeText(this, "Fotoğraf açılamadı.", Toast.LENGTH_LONG).show(); retake()
+                if (b == null) {
+                    Toast.makeText(this, "Fotoğraf açılamadı.", Toast.LENGTH_LONG).show(); finish()
                 } else {
-                    preview = bmp; cropView.setBitmap(bmp)
+                    preview = b
+                    cropView.setBitmap(b, page.corners)
                 }
             }
         }
@@ -69,43 +76,28 @@ class CropActivity : AppCompatActivity() {
 
     private fun busy(b: Boolean) {
         progress.visibility = if (b) View.VISIBLE else View.GONE
-        listOf(R.id.btnRetake, R.id.btnRotate, R.id.btnFull, R.id.btnOk)
+        listOf(R.id.btnRotate, R.id.btnAuto, R.id.btnFull, R.id.btnOk)
             .forEach { findViewById<Button>(it).isEnabled = !b }
     }
 
     private fun rotate() {
         val b = preview ?: return
+        val corners = ScanPage.rotateCorners90(cropView.corners)
         rotation = (rotation + 90) % 360
         val r = ImageTools.rotate(b, 90)
         preview = r
-        cropView.setBitmap(r)
+        cropView.setBitmap(r, corners)
     }
 
-    private fun retake() {
-        input.delete()
-        setResult(RESULT_CANCELED)
-        finish()
-    }
-
-    private fun confirm() {
+    private fun autoDetect() {
+        val b = preview ?: return
         busy(true)
-        val corners = cropView.corners.copyOf()
-        val maxSide = ImageTools.effectiveMaxSide(Prefs.maxSide(this))
         io.execute {
-            val ok = runCatching {
-                val full = ImageTools.rotate(ImageTools.decodeOriented(input, maxSide), rotation)
-                val warped = ImageTools.warp(full, corners)
-                full.recycle()
-                ImageTools.writeJpeg(warped, output, 95)
-                warped.recycle()
-                input.delete()
-            }.isSuccess
+            val c = runCatching { PageRenderer.detectInBitmap(b) }.getOrNull()
             runOnUiThread {
                 busy(false)
-                if (ok) {
-                    setResult(RESULT_OK, Intent().putExtra(RESULT_PATH, output.path))
-                    finish()
-                } else Toast.makeText(this, "Kırpma başarısız, tekrar deneyin.", Toast.LENGTH_LONG).show()
+                if (c != null) cropView.setCorners(c)
+                else Toast.makeText(this, "Belge kenarı bulunamadı; köşeleri elle sürükleyin.", Toast.LENGTH_LONG).show()
             }
         }
     }

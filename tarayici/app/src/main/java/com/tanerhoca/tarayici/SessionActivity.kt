@@ -2,15 +2,15 @@ package com.tanerhoca.tarayici
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.os.Bundle
-import android.view.LayoutInflater
+import android.util.LruCache
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.PopupMenu
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -18,10 +18,11 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -34,8 +35,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * Taranan sayfaların toplandığı ekran. Kullanıcı "Bitir ve Kaydet"e basmadıkça hiçbir dosya kaydedilmez;
- * "+ Sayfa ekle" ile istediği kadar akıllı tarama veya manuel kamera oturumu ekleyebilir.
+ * İnceleme ekranı: taranan sayfalar burada toplanır, düzenlenir ve yalnızca "Kaydet"e basınca kaydedilir.
  */
 class SessionActivity : AppCompatActivity() {
 
@@ -45,6 +45,7 @@ class SessionActivity : AppCompatActivity() {
         private const val EXTRA_METHOD = "method"
         private const val STATE_PAGES = "pages"
         private const val STATE_DIR = "dir"
+        private const val STATE_SELECTED = "sel"
 
         fun intent(ctx: Context, profile: Profile, cls: String, method: String) =
             Intent(ctx, SessionActivity::class.java)
@@ -56,14 +57,28 @@ class SessionActivity : AppCompatActivity() {
     private lateinit var profile: Profile
     private lateinit var cls: String
     private lateinit var sessionDir: File
-    private val pages = mutableListOf<File>()
-    private val io = Executors.newSingleThreadExecutor()
+    private val pages = mutableListOf<ScanPage>()
+    private var selected = 0
 
-    private lateinit var adapter: PageAdapter
+    private val io = Executors.newSingleThreadExecutor()
+    private val previewExec = Executors.newSingleThreadExecutor()
+    private val thumbExec = Executors.newSingleThreadExecutor()
+    private val thumbCache = LruCache<String, Bitmap>(60)
+    private val thumbPending = HashSet<String>()
+    private var previewToken = 0
+
+    private lateinit var imgPreview: ImageView
+    private lateinit var previewProgress: ProgressBar
+    private lateinit var txtPageLabel: TextView
     private lateinit var txtHint: TextView
-    private lateinit var btnAdd: Button
-    private lateinit var btnFinish: Button
+    private lateinit var btnEnhance: MaterialButton
+    private lateinit var btnFilter: MaterialButton
+    private lateinit var btnSave: Button
+    private lateinit var btnAdd: ImageButton
+    private lateinit var thumbAdapter: ThumbAdapter
     private var savingDialog: AlertDialog? = null
+
+    // ---------- Sayfa kaynakları ----------
 
     private val scannerLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -71,32 +86,46 @@ class SessionActivity : AppCompatActivity() {
         val scan = if (result.resultCode == RESULT_OK)
             GmsDocumentScanningResult.fromActivityResultIntent(result.data) else null
         val uris = scan?.pages.orEmpty().map { it.imageUri }
-        if (uris.isEmpty()) {
-            afterAcquire()
-            return@registerForActivityResult
-        }
+        if (uris.isEmpty()) { afterAcquire(0); return@registerForActivityResult }
         io.execute {
             val added = uris.mapNotNull { uri ->
                 runCatching {
-                    val f = newPageFile()
+                    val f = File(sessionDir, "g_${System.nanoTime()}.jpg")
                     contentResolver.openInputStream(uri).use { input ->
                         f.outputStream().use { requireNotNull(input).copyTo(it) }
                     }
-                    f
+                    // Google tarayıcısı zaten kırpıp iyileştirdiği için ek işlem uygulanmaz.
+                    ScanPage(ScanPage.newId(), f.path, ScanPage.FULL.copyOf(), 0, PageFilter.ORIGINAL, false)
                 }.getOrNull()
             }
-            runOnUiThread { pages.addAll(added); afterAcquire() }
+            runOnUiThread { pages.addAll(added); afterAcquire(added.size) }
         }
     }
 
     private val cameraLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        result.data?.getStringArrayListExtra(CameraActivity.RESULT_PATHS)
-            ?.map { File(it) }?.filter { it.exists() }
-            ?.let { pages.addAll(it) }
-        afterAcquire()
+        val added = if (result.resultCode == RESULT_OK)
+            ScanPage.listFromJson(result.data?.getStringExtra(CameraActivity.RESULT_PAGES))
+                .filter { File(it.original).exists() } else emptyList()
+        pages.addAll(added)
+        afterAcquire(added.size)
     }
+
+    private val cropLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data ?: return@registerForActivityResult
+        if (result.resultCode != RESULT_OK) return@registerForActivityResult
+        val id = data.getLongExtra(CropActivity.RESULT_ID, -1)
+        val p = pages.firstOrNull { it.id == id } ?: return@registerForActivityResult
+        data.getFloatArrayExtra(CropActivity.RESULT_CORNERS)?.let { p.corners = it }
+        p.rotation = data.getIntExtra(CropActivity.RESULT_ROTATION, p.rotation)
+        p.version++
+        refresh()
+    }
+
+    // ---------- Yaşam döngüsü ----------
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,58 +133,77 @@ class SessionActivity : AppCompatActivity() {
 
         profile = Profile.valueOf(intent.getStringExtra(EXTRA_PROFILE) ?: Profile.MULTI.name)
         cls = intent.getStringExtra(EXTRA_CLASS) ?: Prefs.OTHER_CLASS
-
         sessionDir = savedInstanceState?.getString(STATE_DIR)?.let { File(it) }
             ?: File(cacheDir, "session_${System.currentTimeMillis()}").apply { mkdirs() }
-        savedInstanceState?.getStringArrayList(STATE_PAGES)?.map { File(it) }?.filter { it.exists() }
-            ?.let { pages.addAll(it) }
+        pages.addAll(ScanPage.listFromJson(savedInstanceState?.getString(STATE_PAGES)).filter { File(it.original).exists() })
+        selected = savedInstanceState?.getInt(STATE_SELECTED) ?: 0
 
         findViewById<MaterialToolbar>(R.id.toolbar).apply {
             title = profile.title
             subtitle = if (cls == Prefs.OTHER_CLASS) "Sınıf yok" else "Sınıf: $cls"
             setNavigationOnClickListener { confirmDiscard() }
         }
+
+        imgPreview = findViewById(R.id.imgPreview)
+        previewProgress = findViewById(R.id.previewProgress)
+        txtPageLabel = findViewById(R.id.txtPageLabel)
         txtHint = findViewById(R.id.txtHint)
+        btnEnhance = findViewById(R.id.btnEnhance)
+        btnFilter = findViewById(R.id.btnFilter)
+        btnSave = findViewById(R.id.btnSave)
         btnAdd = findViewById(R.id.btnAddPage)
-        btnFinish = findViewById(R.id.btnFinish)
 
-        val list = findViewById<RecyclerView>(R.id.pageList)
-        list.layoutManager = GridLayoutManager(this, 2)
-        adapter = PageAdapter()
-        list.adapter = adapter
-        dragHelper.attachToRecyclerView(list)
+        val strip = findViewById<RecyclerView>(R.id.thumbStrip)
+        strip.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        thumbAdapter = ThumbAdapter(pages, ::thumbFor) { pos -> selected = pos; refresh() }
+        strip.adapter = thumbAdapter
+        dragHelper.attachToRecyclerView(strip)
 
-        btnAdd.setOnClickListener { v -> showAddMenu(v) }
-        btnFinish.setOnClickListener { confirmAndSave() }
+        btnEnhance.setOnClickListener {
+            current()?.let { it.enhance = !it.enhance; it.version++; refresh() }
+        }
+        btnFilter.setOnClickListener { chooseFilter() }
+        findViewById<MaterialButton>(R.id.btnCrop).setOnClickListener {
+            current()?.let { cropLauncher.launch(CropActivity.intent(this, it)) }
+        }
+        findViewById<ImageButton>(R.id.btnDeletePage).setOnClickListener { deleteCurrent() }
+        btnAdd.setOnClickListener { showAddMenu(it) }
+        findViewById<Button>(R.id.btnDiscard).setOnClickListener { confirmDiscard() }
+        btnSave.setOnClickListener { confirmAndSave() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = confirmDiscard()
         })
 
         refresh()
-        if (savedInstanceState == null) {
-            acquire(intent.getStringExtra(EXTRA_METHOD) ?: Prefs.METHOD_SMART)
-        }
+        if (savedInstanceState == null) acquire(intent.getStringExtra(EXTRA_METHOD) ?: Prefs.METHOD_CONTINUOUS)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_DIR, sessionDir.path)
-        outState.putStringArrayList(STATE_PAGES, ArrayList(pages.map { it.path }))
+        outState.putString(STATE_PAGES, ScanPage.listToJson(pages))
+        outState.putInt(STATE_SELECTED, selected)
     }
 
-    private fun newPageFile() = File(sessionDir, "p_${System.nanoTime()}.jpg")
+    override fun onDestroy() {
+        super.onDestroy()
+        savingDialog?.dismiss()
+        io.shutdown(); previewExec.shutdown(); thumbExec.shutdown()
+    }
 
-    /** Bu oturuma daha kaç sayfa eklenebilir; null = sınırsız. */
-    private fun remaining(): Int? =
-        if (profile.maxPages == 0) null else profile.maxPages - pages.size
+    private fun current(): ScanPage? = pages.getOrNull(selected)
+
+    // ---------- Sayfa ekleme ----------
+
+    private fun remaining(): Int? = if (profile.maxPages == 0) null else profile.maxPages - pages.size
 
     private fun showAddMenu(anchor: View) {
         PopupMenu(this, anchor).apply {
-            menu.add(0, 1, 0, "Akıllı Tarama (otomatik kenar)")
-            menu.add(0, 2, 1, "Manuel Kamera (tam ayar)")
+            menu.add(0, 1, 0, "Sürekli Tarama")
+            menu.add(0, 2, 1, "Google Tarayıcı")
             setOnMenuItemClickListener {
-                acquire(if (it.itemId == 1) Prefs.METHOD_SMART else Prefs.METHOD_MANUAL); true
+                acquire(if (it.itemId == 1) Prefs.METHOD_CONTINUOUS else Prefs.METHOD_SMART); true
             }
         }.show()
     }
@@ -166,11 +214,11 @@ class SessionActivity : AppCompatActivity() {
             Toast.makeText(this, "Bu profil en fazla ${profile.maxPages} sayfa alır.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (method == Prefs.METHOD_MANUAL) startManual(rem) else startSmart(rem)
+        if (method == Prefs.METHOD_SMART) startGoogle(rem)
+        else cameraLauncher.launch(CameraActivity.intent(this, sessionDir, rem ?: 0))
     }
 
-    private fun startSmart(rem: Int?) {
-        // Sınavda ön + arka tamamlanınca tarayıcı kendiliğinden döner; kaydetme yine de kullanıcıya bağlıdır.
+    private fun startGoogle(rem: Int?) {
         val limit = when {
             rem != null -> rem
             profile == Profile.EXAM && pages.size < 2 -> 2 - pages.size
@@ -187,53 +235,150 @@ class SessionActivity : AppCompatActivity() {
             .setPageLimit(limit)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .build()
-
         GmsDocumentScanning.getClient(options).getStartScanIntent(this)
             .addOnSuccessListener { scannerLauncher.launch(IntentSenderRequest.Builder(it).build()) }
             .addOnFailureListener { e ->
                 AlertDialog.Builder(this)
-                    .setTitle("Akıllı tarama açılamadı")
-                    .setMessage("${e.localizedMessage}\n\nGoogle Play Hizmetleri'ni güncelleyin ya da Manuel Kamera'yı kullanın.")
-                    .setPositiveButton("Manuel Kamera") { _, _ -> startManual(rem) }
-                    .setNegativeButton("Kapat") { _, _ -> afterAcquire() }
+                    .setTitle("Google Tarayıcı açılamadı")
+                    .setMessage("${e.localizedMessage}\n\nSürekli Tarama'yı kullanabilirsiniz.")
+                    .setPositiveButton("Sürekli Tarama") { _, _ -> acquire(Prefs.METHOD_CONTINUOUS) }
+                    .setNegativeButton("Kapat") { _, _ -> afterAcquire(0) }
                     .show()
             }
     }
 
-    private fun startManual(rem: Int?) {
-        cameraLauncher.launch(CameraActivity.intent(this, sessionDir, rem ?: 0))
-    }
-
-    /** Tarayıcı/kamera döndükten sonra: hiç sayfa yoksa oturumu kapat, varsa listeyi göster. */
-    private fun afterAcquire() {
-        if (pages.isEmpty()) {
-            sessionDir.deleteRecursively()
-            finish()
-        } else refresh()
-    }
-
-    private fun refresh() {
-        adapter.notifyDataSetChanged()
-        val n = pages.size
-        val rem = remaining()
-        btnAdd.isEnabled = rem == null || rem > 0
-        btnFinish.text = "Bitir ve Kaydet ($n sayfa)"
-        btnFinish.isEnabled = n > 0
-        txtHint.text = when {
-            profile == Profile.EXAM && n < 2 -> "Arka yüz eksik. \"+ Sayfa ekle\" ile arka yüzü tarayın."
-            n > 1 -> "Sırayı değiştirmek için sayfaya basılı tutup sürükleyin."
-            else -> "Sayfa eklemek için \"+ Sayfa ekle\"ye basın."
-        }
-    }
-
-    private fun confirmDiscard() {
+    private fun afterAcquire(added: Int) {
         if (pages.isEmpty()) {
             sessionDir.deleteRecursively(); finish(); return
         }
+        if (added > 0) selected = pages.size - added
+        refresh()
+    }
+
+    // ---------- Görünüm ----------
+
+    private fun refresh() {
+        if (pages.isEmpty()) return
+        selected = selected.coerceIn(0, pages.size - 1)
+        val p = pages[selected]
+        val n = pages.size
+
+        thumbAdapter.selected = selected
+        thumbAdapter.notifyDataSetChanged()
+
+        txtPageLabel.text = "${profile.pageLabel(selected)}  ·  ${selected + 1} / $n"
+        btnEnhance.isChecked = p.enhance
+        btnFilter.text = "Filtre: ${p.filter.label}"
+        btnSave.text = "Kaydet ($n)"
+        val rem = remaining()
+        btnAdd.isEnabled = rem == null || rem > 0
+        btnAdd.alpha = if (btnAdd.isEnabled) 1f else 0.4f
+        txtHint.text = when {
+            profile == Profile.EXAM && n < 2 -> "Arka yüz eksik: + düğmesiyle arka yüzü tarayın."
+            profile == Profile.EXAM && n > 2 -> "Sınav kâğıdı 2 sayfa olmalı; fazla sayfayı silin."
+            n > 1 -> "Sırayı değiştirmek için küçük resme basılı tutup sürükleyin."
+            else -> ""
+        }
+        txtHint.visibility = if (txtHint.text.isEmpty()) View.GONE else View.VISIBLE
+        loadPreview(p)
+    }
+
+    private fun loadPreview(p: ScanPage) {
+        val token = ++previewToken
+        previewProgress.visibility = View.VISIBLE
+        previewExec.execute {
+            val b = runCatching { PageRenderer.render(p, 1400) }.getOrNull()
+            runOnUiThread {
+                if (token != previewToken) { b?.recycle(); return@runOnUiThread }
+                previewProgress.visibility = View.GONE
+                if (b != null) imgPreview.setImageBitmap(b)
+                else Toast.makeText(this, "Sayfa gösterilemedi.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun thumbFor(p: ScanPage): Bitmap? {
+        val key = p.key("t")
+        thumbCache.get(key)?.let { return it }
+        if (thumbPending.add(key)) {
+            thumbExec.execute {
+                val b = runCatching { PageRenderer.render(p, 240) }.getOrNull()
+                runOnUiThread {
+                    thumbPending.remove(key)
+                    if (b != null) {
+                        thumbCache.put(key, b)
+                        val i = pages.indexOf(p)
+                        if (i >= 0) thumbAdapter.notifyItemChanged(i)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    // ---------- Düzenleme ----------
+
+    private fun chooseFilter() {
+        val p = current() ?: return
+        val items = PageFilter.entries.map { it.label }.toTypedArray()
+        var choice = p.filter.ordinal
         AlertDialog.Builder(this)
-            .setTitle("Taramadan çıkılsın mı?")
-            .setMessage("${pages.size} sayfa kaydedilmedi. Çıkarsanız silinecek.")
-            .setPositiveButton("Sil ve çık") { _, _ -> sessionDir.deleteRecursively(); finish() }
+            .setTitle("Filtre")
+            .setSingleChoiceItems(items, choice) { _, which -> choice = which }
+            .setPositiveButton("Bu sayfaya") { _, _ ->
+                p.filter = PageFilter.entries[choice]; p.version++; refresh()
+            }
+            .setNeutralButton("Tüm sayfalara") { _, _ ->
+                pages.forEach { it.filter = PageFilter.entries[choice]; it.version++ }
+                refresh()
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private fun deleteCurrent() {
+        val p = current() ?: return
+        AlertDialog.Builder(this)
+            .setMessage("${profile.pageLabel(selected)} silinsin mi?")
+            .setPositiveButton("Sil") { _, _ ->
+                pages.remove(p)
+                File(p.original).delete()
+                if (pages.isEmpty()) acquire(Prefs.lastMethod(this))
+                else refresh()
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private val dragHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+        ItemTouchHelper.START or ItemTouchHelper.END, 0
+    ) {
+        override fun onMove(rv: RecyclerView, from: RecyclerView.ViewHolder, to: RecyclerView.ViewHolder): Boolean {
+            val a = from.bindingAdapterPosition
+            val b = to.bindingAdapterPosition
+            val sel = pages.getOrNull(selected)
+            Collections.swap(pages, a, b)
+            thumbAdapter.notifyItemMoved(a, b)
+            selected = pages.indexOf(sel).coerceAtLeast(0)
+            return true
+        }
+
+        override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) = Unit
+
+        override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+            super.clearView(rv, vh)
+            refresh()
+        }
+    })
+
+    // ---------- Çıkış ve kayıt ----------
+
+    private fun confirmDiscard() {
+        if (pages.isEmpty()) { sessionDir.deleteRecursively(); finish(); return }
+        AlertDialog.Builder(this)
+            .setTitle("Taramalar silinsin mi?")
+            .setMessage("${pages.size} sayfa kaydedilmedi. Silinecek.")
+            .setPositiveButton("Taramaları sil") { _, _ -> sessionDir.deleteRecursively(); finish() }
             .setNegativeButton("Vazgeç", null)
             .show()
     }
@@ -259,7 +404,6 @@ class SessionActivity : AppCompatActivity() {
 
         val quality = Prefs.jpegQuality(this)
         val maxSide = ImageTools.effectiveMaxSide(Prefs.maxSide(this))
-        val gray = Prefs.grayscale(this)
         val a4 = Prefs.pdfA4(this)
         val snapshot = pages.toList()
 
@@ -274,9 +418,8 @@ class SessionActivity : AppCompatActivity() {
                 val imageUris = mutableListOf<String>()
                 val suffixes = mutableListOf<String>()
 
-                snapshot.forEachIndexed { i, file ->
-                    var bmp = ImageTools.decodeOriented(file, maxSide)
-                    if (gray) bmp = ImageTools.toGray(bmp)
+                snapshot.forEachIndexed { i, page ->
+                    val bmp = PageRenderer.render(page, maxSide)
                     if (i == 0) ImageTools.writeThumbnail(bmp, RecordStore.thumbFile(this, id))
                     val bytes = ImageTools.jpegBytes(bmp, quality)
                     pdfPages += MiniPdf.Page(bytes, bmp.width, bmp.height)
@@ -316,67 +459,6 @@ class SessionActivity : AppCompatActivity() {
                         .setPositiveButton("Tamam", null)
                         .show()
                 }
-            }
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        savingDialog?.dismiss()
-        io.shutdown()
-    }
-
-    // ---- Sürükle-bırak ile sıralama ----
-
-    private val dragHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
-        ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.START or ItemTouchHelper.END, 0
-    ) {
-        override fun onMove(rv: RecyclerView, from: RecyclerView.ViewHolder, to: RecyclerView.ViewHolder): Boolean {
-            val a = from.bindingAdapterPosition
-            val b = to.bindingAdapterPosition
-            Collections.swap(pages, a, b)
-            adapter.notifyItemMoved(a, b)
-            return true
-        }
-
-        override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) = Unit
-
-        override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
-            super.clearView(rv, vh)
-            refresh() // Ön/Arka etiketlerini yeni sıraya göre güncelle
-        }
-    })
-
-    private inner class PageAdapter : RecyclerView.Adapter<PageAdapter.VH>() {
-        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val img: ImageView = v.findViewById(R.id.imgPage)
-            val label: TextView = v.findViewById(R.id.txtLabel)
-            val del: ImageButton = v.findViewById(R.id.btnDelete)
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_page, parent, false))
-
-        override fun getItemCount() = pages.size
-
-        override fun onBindViewHolder(h: VH, position: Int) {
-            val f = pages[position]
-            h.label.text = profile.pageLabel(position)
-            h.img.setImageBitmap(
-                runCatching { ImageTools.decodeOriented(f, 480) }.getOrNull()
-                    ?: BitmapFactory.decodeResource(resources, R.drawable.ic_document_scanner)
-            )
-            h.del.setOnClickListener {
-                val pos = h.bindingAdapterPosition
-                if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
-                AlertDialog.Builder(this@SessionActivity)
-                    .setMessage("${profile.pageLabel(pos)} silinsin mi?")
-                    .setPositiveButton("Sil") { _, _ ->
-                        pages.removeAt(pos).delete()
-                        refresh()
-                    }
-                    .setNegativeButton("Vazgeç", null)
-                    .show()
             }
         }
     }

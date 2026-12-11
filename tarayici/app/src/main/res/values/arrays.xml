@@ -55,4 +55,12 @@
     <string-array name="pdf_page_values">
         <item>a4</item><item>image</item>
     </string-array>
+    <string-array name="filter_entries">
+        <item>Orijinal (renkli)</item>
+        <item>Gri</item>
+        <item>Siyah-beyaz (fotokopi gibi)</item>
+    </string-array>
+    <string-array name="filter_values">
+        <item>original</item><item>gray</item><item>bw</item>
+    </string-array>
 </resources>

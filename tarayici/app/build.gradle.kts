@@ -11,8 +11,11 @@ android {
         applicationId = "com.tanerhoca.tarayici"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
+
+        // Yalnızca 64-bit ARM (Android 10+ telefonların neredeyse tamamı); APK boyutunu küçük tutar.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     signingConfigs {
@@ -28,6 +31,11 @@ android {
         getByName("debug") {
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+
+    // OpenCV kütüphanesini APK içinde sıkıştır (indirme boyutu küçülür).
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
 
     compileOptions {
@@ -53,6 +61,7 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    implementation("org.opencv:opencv:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
 }

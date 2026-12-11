@@ -158,12 +158,12 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(v)
 
         val toggle = v.findViewById<MaterialButtonToggleGroup>(R.id.toggleMethod)
-        toggle.check(if (Prefs.lastMethod(this) == Prefs.METHOD_MANUAL) R.id.btnManual else R.id.btnSmart)
+        toggle.check(if (Prefs.lastMethod(this) == Prefs.METHOD_SMART) R.id.btnSmart else R.id.btnContinuous)
         val txtMethodHint = v.findViewById<TextView>(R.id.txtMethodHint)
         fun updateHint(id: Int) {
-            txtMethodHint.text = if (id == R.id.btnManual)
-                "Flaş, netleme, pozlama ve yakınlaştırma sizde. Köşeleri elle kırparsınız."
-            else "Kenarları otomatik bulur ve otomatik çeker."
+            txtMethodHint.text = if (id == R.id.btnContinuous)
+                "Kamera açık kalır; sayfaları çevirdikçe otomatik çeker. Flaş, netleme ve pozlama sizde."
+            else "Google'ın tarayıcısı. Her taramadan sonra düzenleme ekranına geçer."
         }
         updateHint(toggle.checkedButtonId)
         toggle.addOnButtonCheckedListener { _, id, checked -> if (checked) updateHint(id) }
@@ -187,7 +187,7 @@ class MainActivity : AppCompatActivity() {
                 txtError.visibility = View.VISIBLE
                 return
             }
-            val method = if (toggle.checkedButtonId == R.id.btnManual) Prefs.METHOD_MANUAL else Prefs.METHOD_SMART
+            val method = if (toggle.checkedButtonId == R.id.btnSmart) Prefs.METHOD_SMART else Prefs.METHOD_CONTINUOUS
             Prefs.setLastMethod(this, method)
             dialog.dismiss()
             startActivity(SessionActivity.intent(this, profile, cls, method))

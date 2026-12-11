@@ -29,23 +29,23 @@
             app:singleSelection="true">
 
             <Button
+                android:id="@+id/btnContinuous"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="56dp"
+                android:text="Sürekli Tarama"
+                android:textSize="16sp" />
+
+            <Button
                 android:id="@+id/btnSmart"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:minHeight="56dp"
-                android:text="Akıllı Tarama"
-                android:textSize="16sp" />
-
-            <Button
-                android:id="@+id/btnManual"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:minHeight="56dp"
-                android:text="Manuel Kamera"
+                android:text="Google Tarayıcı"
                 android:textSize="16sp" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 

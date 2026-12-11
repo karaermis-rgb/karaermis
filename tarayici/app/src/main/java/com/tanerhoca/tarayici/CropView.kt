@@ -38,15 +38,14 @@ class CropView @JvmOverloads constructor(
     }
     private val shade = Paint().apply { color = Color.argb(110, 0, 0, 0) }
 
-    fun setBitmap(b: Bitmap) {
+    fun setBitmap(b: Bitmap, c: FloatArray) {
         bitmap = b
-        resetCorners(0.06f)
+        c.copyInto(corners)
         requestLayout(); invalidate()
     }
 
-    fun resetCorners(inset: Float) {
-        val a = inset; val b = 1 - inset
-        floatArrayOf(a, a, b, a, b, b, a, b).copyInto(corners)
+    fun setCorners(c: FloatArray) {
+        c.copyInto(corners)
         invalidate()
     }
 

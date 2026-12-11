@@ -36,18 +36,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:padding="8dp">
-
-        <Button
-            android:id="@+id/btnRetake"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:minHeight="56dp"
-            android:text="Tekrar çek"
-            android:textColor="@color/white"
-            android:textSize="15sp" />
+        android:paddingHorizontal="8dp">
 
         <Button
             android:id="@+id/btnRotate"
@@ -63,6 +52,19 @@
             app:iconTint="@color/white" />
 
         <Button
+            android:id="@+id/btnAuto"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="56dp"
+            android:text="Otomatik"
+            android:textColor="@color/white"
+            android:textSize="15sp"
+            app:icon="@drawable/ic_document_scanner"
+            app:iconTint="@color/white" />
+
+        <Button
             android:id="@+id/btnFull"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="0dp"
@@ -72,13 +74,32 @@
             android:text="Tümü"
             android:textColor="@color/white"
             android:textSize="15sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="8dp">
+
+        <Button
+            android:id="@+id/btnCancel"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:minHeight="56dp"
+            android:text="Vazgeç"
+            android:textColor="@color/white"
+            android:textSize="16sp" />
 
         <Button
             android:id="@+id/btnOk"
             style="@style/Widget.Material3.Button"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1.2"
+            android:layout_weight="1"
             android:minHeight="56dp"
             android:text="Tamam"
             android:textSize="16sp" />

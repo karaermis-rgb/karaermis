@@ -8,8 +8,10 @@ import androidx.preference.PreferenceManager
 object Prefs {
     const val OTHER_CLASS = "Diğer"
 
+    /** Google'ın ML Kit tarayıcısı. */
     const val METHOD_SMART = "smart"
-    const val METHOD_MANUAL = "manual"
+    /** Uygulamanın kendi kamerası: canlı kenar bulma + otomatik/elle çekim. */
+    const val METHOD_CONTINUOUS = "continuous"
 
     private fun p(ctx: Context): SharedPreferences = PreferenceManager.getDefaultSharedPreferences(ctx)
 
@@ -26,7 +28,8 @@ object Prefs {
     fun scannerMode(ctx: Context) = p(ctx).getString("scanner_mode", "full") ?: "full"
     fun galleryImport(ctx: Context) = p(ctx).getBoolean("gallery_import", true)
 
-    // Manuel kamera
+    // Sürekli tarama kamerası
+    fun autoCapture(ctx: Context) = p(ctx).getBoolean("auto_capture", true)
     fun flashMode(ctx: Context) = p(ctx).getString("flash_mode", "on") ?: "on"
     fun resolution(ctx: Context) = p(ctx).getString("camera_resolution", "max") ?: "max"
     fun showGrid(ctx: Context) = p(ctx).getBoolean("show_grid", true)
@@ -35,10 +38,12 @@ object Prefs {
     fun jpegQuality(ctx: Context) = (p(ctx).getString("jpeg_quality", "85") ?: "85").toInt()
     /** Uzun kenar sınırı (piksel); 0 = orijinal. */
     fun maxSide(ctx: Context) = (p(ctx).getString("max_side", "2480") ?: "2480").toInt()
-    fun grayscale(ctx: Context) = p(ctx).getBoolean("grayscale", false)
+    fun enhanceDefault(ctx: Context) = p(ctx).getBoolean("enhance_default", true)
+    fun defaultFilter(ctx: Context) = PageFilter.of(p(ctx).getString("default_filter", "original"))
     fun pdfA4(ctx: Context) = (p(ctx).getString("pdf_page", "a4") ?: "a4") == "a4"
 
     // Son seçilen yöntem
-    fun lastMethod(ctx: Context) = p(ctx).getString("last_method", METHOD_SMART) ?: METHOD_SMART
+    fun lastMethod(ctx: Context) =
+        if (p(ctx).getString("last_method", METHOD_CONTINUOUS) == METHOD_SMART) METHOD_SMART else METHOD_CONTINUOUS
     fun setLastMethod(ctx: Context, m: String) = p(ctx).edit().putString("last_method", m).apply()
 }
