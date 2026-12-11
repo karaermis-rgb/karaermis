@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
     <application
+        android:name=".TarayiciApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Tarayici">
 
-        <!-- Tarayıcı modülünü uygulama kurulurken önceden indir -->
+        <!-- Google tarayıcı modülünü uygulama kurulurken önceden indir -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="document_ui" />
@@ -22,5 +26,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".SessionActivity"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".CameraActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Tarayici.Camera" />
+
+        <activity
+            android:name=".CropActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Tarayici.Camera" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:screenOrientation="portrait" />
     </application>
 </manifest>

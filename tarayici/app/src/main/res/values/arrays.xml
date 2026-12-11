@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="scanner_mode_entries">
+        <item>Tam (filtre + gölge/leke temizleme)</item>
+        <item>Filtreli (siyah-beyaz, gri…)</item>
+        <item>Sade (sadece çekim ve kırpma)</item>
+    </string-array>
+    <string-array name="scanner_mode_values">
+        <item>full</item><item>filter</item><item>base</item>
+    </string-array>
+
+    <string-array name="flash_entries">
+        <item>Kapalı</item>
+        <item>Açık (çekim anında)</item>
+        <item>Fener (sürekli ışık)</item>
+    </string-array>
+    <string-array name="flash_values">
+        <item>off</item><item>on</item><item>torch</item>
+    </string-array>
+
+    <string-array name="resolution_entries">
+        <item>En yüksek</item>
+        <item>12 MP (4000×3000)</item>
+        <item>5 MP (2592×1944)</item>
+        <item>2 MP (1600×1200)</item>
+    </string-array>
+    <string-array name="resolution_values">
+        <item>max</item><item>12</item><item>5</item><item>2</item>
+    </string-array>
+
+    <string-array name="quality_entries">
+        <item>Çok yüksek (95)</item>
+        <item>Yüksek (85)</item>
+        <item>Orta (75)</item>
+        <item>Küçük dosya (60)</item>
+    </string-array>
+    <string-array name="quality_values">
+        <item>95</item><item>85</item><item>75</item><item>60</item>
+    </string-array>
+
+    <string-array name="max_side_entries">
+        <item>Orijinal (en fazla 4096 px)</item>
+        <item>A4 300 dpi (3508 px)</item>
+        <item>A4 200 dpi (2480 px)</item>
+        <item>A4 150 dpi (1754 px)</item>
+    </string-array>
+    <string-array name="max_side_values">
+        <item>0</item><item>3508</item><item>2480</item><item>1754</item>
+    </string-array>
+
+    <string-array name="pdf_page_entries">
+        <item>A4 sayfaya sığdır</item>
+        <item>Görüntü oranında</item>
+    </string-array>
+    <string-array name="pdf_page_values">
+        <item>a4</item><item>image</item>
+    </string-array>
+</resources>

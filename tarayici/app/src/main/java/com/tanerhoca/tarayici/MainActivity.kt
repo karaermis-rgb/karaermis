@@ -1,244 +1,112 @@
 package com.tanerhoca.tarayici
 
 import android.content.ActivityNotFoundException
-import android.content.ContentValues
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.os.Environment
-import android.provider.MediaStore
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.LayoutInflater
 import android.view.View
-import android.widget.Button
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import android.provider.MediaStore
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/** Bir tarama profili: tarayıcının hangi kurallarla çalışacağını belirler. */
-data class ScanProfile(
-    val title: String,
-    val filePrefix: String,
-    val pageLimit: Int,
-    val allowGallery: Boolean,
-    /** Sayfa resimlerinin ad ekleri; boşsa "sayfa1", "sayfa2"... kullanılır. */
-    val pageNames: List<String> = emptyList(),
-    /** Bu sayıda sayfa beklenir; daha az taranırsa uyarı verilir. 0 = kontrol yok. */
-    val expectedPages: Int = 0
-)
-
 class MainActivity : AppCompatActivity() {
 
-    private val profiles = mapOf(
-        R.id.btnExam to ScanProfile(
-            title = "Sınav Kâğıdı (Ön + Arka)",
-            filePrefix = "Sinav",
-            pageLimit = 2,
-            allowGallery = false,
-            pageNames = listOf("on", "arka"),
-            expectedPages = 2
-        ),
-        R.id.btnSingle to ScanProfile(
-            title = "Tek Sayfa Belge",
-            filePrefix = "Belge",
-            pageLimit = 1,
-            allowGallery = true
-        ),
-        R.id.btnMulti to ScanProfile(
-            title = "Çok Sayfalı Belge",
-            filePrefix = "Cok_Sayfa",
-            pageLimit = 30,
-            allowGallery = true
-        )
-    )
+    companion object {
+        private const val FILTER_ALL = "Tümü"
+        private const val DRIVE_PACKAGE = "com.google.android.apps.docs"
+    }
 
+    private var all: List<ScanRecord> = emptyList()
+    private var shown: List<ScanRecord> = emptyList()
+    private var filterClass = FILTER_ALL
+    private var query = ""
+
+    private lateinit var adapter: RecordAdapter
+    private lateinit var chipGroup: ChipGroup
+    private lateinit var txtEmpty: TextView
     private val io = Executors.newSingleThreadExecutor()
-    private lateinit var scannerLauncher: ActivityResultLauncher<IntentSenderRequest>
-    private var activeProfile: ScanProfile? = null
 
-    private var savedPdf: Uri? = null
-    private var savedImages: List<Uri> = emptyList()
-
-    private lateinit var txtStatus: TextView
-    private lateinit var resultPanel: View
+    /** Android 11+ için: uygulamanın artık sahibi olmadığı dosyaları silmeden önce kullanıcıdan izin. */
+    private var pendingDeleteId: String? = null
+    private val deleteRequest = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val id = pendingDeleteId ?: return@registerForActivityResult
+        pendingDeleteId = null
+        if (result.resultCode == RESULT_OK) {
+            RecordStore.remove(this, id); reload()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        txtStatus = findViewById(R.id.txtStatus)
-        resultPanel = findViewById(R.id.resultPanel)
+        findViewById<MaterialToolbar>(R.id.toolbar).setOnMenuItemClickListener {
+            if (it.itemId == R.id.action_settings) {
+                startActivity(Intent(this, SettingsActivity::class.java)); true
+            } else false
+        }
 
-        scannerLauncher = registerForActivityResult(
-            ActivityResultContracts.StartIntentSenderForResult()
-        ) { result ->
-            if (result.resultCode == RESULT_OK) {
-                val scan = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
-                val profile = activeProfile
-                if (scan != null && profile != null) handleScan(scan, profile)
-            } else {
-                txtStatus.text = "Tarama iptal edildi."
+        txtEmpty = findViewById(R.id.txtEmpty)
+        chipGroup = findViewById(R.id.chipsFilter)
+        chipGroup.setOnCheckedStateChangeListener { group, ids ->
+            filterClass = ids.firstOrNull()?.let { group.findViewById<Chip>(it)?.text?.toString() } ?: FILTER_ALL
+            applyFilter()
+        }
+
+        findViewById<EditText>(R.id.editSearch).addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString()?.trim() ?: ""; applyFilter()
             }
-        }
+        })
 
-        profiles.forEach { (id, profile) ->
-            findViewById<Button>(id).setOnClickListener { startScan(profile) }
-        }
+        val list = findViewById<RecyclerView>(R.id.recordList)
+        list.layoutManager = LinearLayoutManager(this)
+        adapter = RecordAdapter()
+        list.adapter = adapter
 
-        findViewById<Button>(R.id.btnOpenPdf).setOnClickListener { openPdf() }
-        findViewById<Button>(R.id.btnShare).setOnClickListener { shareFiles(drive = false) }
-        findViewById<Button>(R.id.btnDrive).setOnClickListener { shareFiles(drive = true) }
+        val fab = findViewById<ExtendedFloatingActionButton>(R.id.fabScan)
+        fab.setOnClickListener { showNewScanSheet() }
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy > 8) fab.shrink() else if (dy < -8) fab.extend()
+            }
+        })
     }
 
-    private fun startScan(profile: ScanProfile) {
-        activeProfile = profile
-        val options = GmsDocumentScannerOptions.Builder()
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-            .setGalleryImportAllowed(profile.allowGallery)
-            .setPageLimit(profile.pageLimit)
-            .setResultFormats(
-                GmsDocumentScannerOptions.RESULT_FORMAT_PDF,
-                GmsDocumentScannerOptions.RESULT_FORMAT_JPEG
-            )
-            .build()
-
-        GmsDocumentScanning.getClient(options)
-            .getStartScanIntent(this)
-            .addOnSuccessListener { sender ->
-                scannerLauncher.launch(IntentSenderRequest.Builder(sender).build())
-            }
-            .addOnFailureListener { e ->
-                txtStatus.text = "Tarayıcı açılamadı: ${e.localizedMessage}\n" +
-                    "Google Play Hizmetleri'nin güncel olduğundan emin olun."
-            }
-    }
-
-    private fun handleScan(scan: GmsDocumentScanningResult, profile: ScanProfile) {
-        txtStatus.text = "Kaydediliyor..."
-        resultPanel.visibility = View.GONE
-
-        io.execute {
-            try {
-                val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-                val base = "${profile.filePrefix}_$stamp"
-
-                val pdf = scan.pdf?.uri?.let { src ->
-                    saveToMediaStore(src, "$base.pdf", "application/pdf", isImage = false)
-                }
-
-                val pages = scan.pages.orEmpty()
-                val images = pages.mapIndexed { i, page ->
-                    val suffix = profile.pageNames.getOrNull(i) ?: "sayfa${i + 1}"
-                    saveToMediaStore(page.imageUri, "${base}_$suffix.jpg", "image/jpeg", isImage = true)
-                }
-
-                runOnUiThread {
-                    savedPdf = pdf
-                    savedImages = images
-                    showResult(profile, base, pages.size)
-                }
-            } catch (e: Exception) {
-                runOnUiThread { txtStatus.text = "Kaydetme hatası: ${e.localizedMessage}" }
-            }
-        }
-    }
-
-    private fun saveToMediaStore(src: Uri, name: String, mime: String, isImage: Boolean): Uri {
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(
-                MediaStore.MediaColumns.RELATIVE_PATH,
-                if (isImage) "${Environment.DIRECTORY_PICTURES}/Tarayici"
-                else "${Environment.DIRECTORY_DOWNLOADS}/Tarayici"
-            )
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val collection = if (isImage)
-            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        else
-            MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-
-        val resolver = contentResolver
-        val dest = resolver.insert(collection, values)
-            ?: throw IllegalStateException("$name oluşturulamadı")
-
-        resolver.openInputStream(src).use { input ->
-            resolver.openOutputStream(dest).use { output ->
-                requireNotNull(input) { "Taranan dosya okunamadı" }
-                requireNotNull(output) { "$name yazılamadı" }
-                input.copyTo(output)
-            }
-        }
-        values.clear()
-        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-        resolver.update(dest, values, null, null)
-        return dest
-    }
-
-    private fun showResult(profile: ScanProfile, base: String, pageCount: Int) {
-        val sb = StringBuilder()
-        sb.append("✔ ${profile.title}\n\n")
-        sb.append("PDF (tek dosya, $pageCount sayfa):\n  İndirilenler/Tarayici/$base.pdf\n\n")
-        sb.append("Resimler ($pageCount adet):\n  Resimler/Tarayici/${base}_*.jpg")
-        txtStatus.text = sb.toString()
-        resultPanel.visibility = View.VISIBLE
-
-        if (profile.expectedPages > 0 && pageCount < profile.expectedPages) {
-            AlertDialog.Builder(this)
-                .setTitle("Eksik sayfa")
-                .setMessage(
-                    "Bu profil ${profile.expectedPages} sayfa (ön + arka) bekliyor, " +
-                        "ancak $pageCount sayfa tarandı. Dosyalar yine de kaydedildi."
-                )
-                .setPositiveButton("Tamam", null)
-                .show()
-        }
-    }
-
-    private fun openPdf() {
-        val pdf = savedPdf ?: return
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(pdf, "application/pdf")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try {
-            startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, "PDF açacak uygulama bulunamadı.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun shareFiles(drive: Boolean) {
-        val uris = ArrayList<Uri>()
-        savedPdf?.let { uris.add(it) }
-        uris.addAll(savedImages)
-        if (uris.isEmpty()) return
-
-        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "*/*"
-            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-
-        if (drive) {
-            intent.setPackage(DRIVE_PACKAGE)
-            try {
-                startActivity(intent)
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(this, "Google Drive uygulaması yüklü değil.", Toast.LENGTH_LONG).show()
-            }
-        } else {
-            startActivity(Intent.createChooser(intent, "Paylaş"))
-        }
+    override fun onResume() {
+        super.onResume()
+        buildChips()
+        reload()
     }
 
     override fun onDestroy() {
@@ -246,7 +114,261 @@ class MainActivity : AppCompatActivity() {
         io.shutdown()
     }
 
-    companion object {
-        private const val DRIVE_PACKAGE = "com.google.android.apps.docs"
+    // ---------- Liste ve süzme ----------
+
+    private fun reload() {
+        all = RecordStore.load(this)
+        applyFilter()
+    }
+
+    private fun buildChips() {
+        val classes = listOf(FILTER_ALL) + Prefs.classes(this) + Prefs.OTHER_CLASS
+        // Çipler silinirken seçim dinleyicisi süzgeci sıfırlar; önceki seçimi önce sakla.
+        val selected = if (filterClass in classes) filterClass else FILTER_ALL
+        chipGroup.removeAllViews()
+        classes.forEach { c ->
+            val chip = layoutInflater.inflate(R.layout.chip_filter, chipGroup, false) as Chip
+            chip.id = View.generateViewId()
+            chip.text = c
+            chipGroup.addView(chip)
+            if (c == selected) chip.isChecked = true
+        }
+        filterClass = selected
+    }
+
+    private fun applyFilter() {
+        val q = query.lowercase(Locale("tr"))
+        shown = all.filter { r ->
+            (filterClass == FILTER_ALL || r.cls == filterClass) &&
+                (q.isEmpty() || r.name.lowercase(Locale("tr")).contains(q) || r.cls.lowercase(Locale("tr")).contains(q))
+        }
+        adapter.notifyDataSetChanged()
+        txtEmpty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+        txtEmpty.text = when {
+            all.isEmpty() -> "Henüz tarama yok.\nAşağıdaki \"Tara\" düğmesine basın."
+            else -> "Bu aramaya uyan tarama yok."
+        }
+    }
+
+    // ---------- Yeni tarama paneli ----------
+
+    private fun showNewScanSheet() {
+        val dialog = BottomSheetDialog(this)
+        val v = layoutInflater.inflate(R.layout.sheet_new_scan, null)
+        dialog.setContentView(v)
+
+        val toggle = v.findViewById<MaterialButtonToggleGroup>(R.id.toggleMethod)
+        toggle.check(if (Prefs.lastMethod(this) == Prefs.METHOD_MANUAL) R.id.btnManual else R.id.btnSmart)
+        val txtMethodHint = v.findViewById<TextView>(R.id.txtMethodHint)
+        fun updateHint(id: Int) {
+            txtMethodHint.text = if (id == R.id.btnManual)
+                "Flaş, netleme, pozlama ve yakınlaştırma sizde. Köşeleri elle kırparsınız."
+            else "Kenarları otomatik bulur ve otomatik çeker."
+        }
+        updateHint(toggle.checkedButtonId)
+        toggle.addOnButtonCheckedListener { _, id, checked -> if (checked) updateHint(id) }
+
+        val classChips = v.findViewById<ChipGroup>(R.id.chipsClass)
+        val classes = Prefs.classes(this) + Prefs.OTHER_CLASS
+        val defaultClass = if (filterClass in classes) filterClass else Prefs.OTHER_CLASS
+        classes.forEach { c ->
+            val chip = layoutInflater.inflate(R.layout.chip_filter, classChips, false) as Chip
+            chip.id = View.generateViewId()
+            chip.text = c
+            classChips.addView(chip)
+            if (c == defaultClass) chip.isChecked = true
+        }
+        val txtError = v.findViewById<TextView>(R.id.txtClassError)
+
+        fun start(profile: Profile) {
+            val cls = classChips.checkedChipId.takeIf { it != View.NO_ID }
+                ?.let { classChips.findViewById<Chip>(it).text.toString() } ?: Prefs.OTHER_CLASS
+            if (profile.requiresClass && cls == Prefs.OTHER_CLASS) {
+                txtError.visibility = View.VISIBLE
+                return
+            }
+            val method = if (toggle.checkedButtonId == R.id.btnManual) Prefs.METHOD_MANUAL else Prefs.METHOD_SMART
+            Prefs.setLastMethod(this, method)
+            dialog.dismiss()
+            startActivity(SessionActivity.intent(this, profile, cls, method))
+        }
+
+        v.findViewById<View>(R.id.btnExam).setOnClickListener { start(Profile.EXAM) }
+        v.findViewById<View>(R.id.btnSingle).setOnClickListener { start(Profile.SINGLE) }
+        v.findViewById<View>(R.id.btnMulti).setOnClickListener { start(Profile.MULTI) }
+
+        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        dialog.show()
+    }
+
+    // ---------- Belge işlemleri ----------
+
+    private fun allUris(r: ScanRecord): ArrayList<Uri> =
+        ArrayList(listOfNotNull(r.pdfUri) .plus(r.imageUris).map { Uri.parse(it) })
+
+    private fun openPdf(r: ScanRecord) {
+        val pdf = r.pdfUri?.let { Uri.parse(it) }
+        if (pdf == null || !MediaSaver.exists(this, pdf)) {
+            Toast.makeText(this, "PDF bulunamadı. Telefondan silinmiş olabilir.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW).setDataAndType(pdf, "application/pdf")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            )
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "PDF açacak uygulama bulunamadı.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun shareIntent(r: ScanRecord) = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "*/*"
+        putParcelableArrayListExtra(Intent.EXTRA_STREAM, allUris(r))
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    private fun share(r: ScanRecord) = startActivity(Intent.createChooser(shareIntent(r), "Paylaş"))
+
+    private fun sendToDrive(r: ScanRecord) {
+        try {
+            startActivity(shareIntent(r).setPackage(DRIVE_PACKAGE))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Google Drive uygulaması yüklü değil.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun rename(r: ScanRecord) {
+        val input = EditText(this).apply {
+            setText(r.name); setSelection(r.name.length); textSize = 18f
+        }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = android.widget.FrameLayout(this).apply { setPadding(pad, pad / 2, pad, 0); addView(input) }
+
+        AlertDialog.Builder(this)
+            .setTitle("Yeniden adlandır")
+            .setView(box)
+            .setPositiveButton("Kaydet") { _, _ ->
+                val name = input.text.toString().trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                if (name.isEmpty() || name == r.name) return@setPositiveButton
+                io.execute {
+                    var ok = r.pdfUri?.let { MediaSaver.rename(this, Uri.parse(it), "$name.pdf") } ?: true
+                    r.imageUris.forEachIndexed { i, u ->
+                        val suffix = r.suffixes.getOrElse(i) { "s%02d".format(i + 1) }
+                        ok = MediaSaver.rename(this, Uri.parse(u), "${name}_$suffix.jpg") && ok
+                    }
+                    r.name = name
+                    RecordStore.update(this, r)
+                    runOnUiThread {
+                        if (!ok) Toast.makeText(this, "Bazı dosyaların adı değiştirilemedi.", Toast.LENGTH_LONG).show()
+                        reload()
+                    }
+                }
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private fun changeClass(r: ScanRecord) {
+        val classes = (Prefs.classes(this) + Prefs.OTHER_CLASS).toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Sınıfını değiştir")
+            .setSingleChoiceItems(classes, classes.indexOf(r.cls)) { d, which ->
+                d.dismiss()
+                val cls = classes[which]
+                if (cls == r.cls) return@setSingleChoiceItems
+                io.execute {
+                    var ok = r.pdfUri?.let { MediaSaver.move(this, Uri.parse(it), MediaSaver.pdfPath(cls)) } ?: true
+                    r.imageUris.forEach { ok = MediaSaver.move(this, Uri.parse(it), MediaSaver.imagePath(cls)) && ok }
+                    r.cls = cls
+                    RecordStore.update(this, r)
+                    runOnUiThread {
+                        if (!ok) Toast.makeText(this, "Bazı dosyalar taşınamadı.", Toast.LENGTH_LONG).show()
+                        reload()
+                    }
+                }
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private fun delete(r: ScanRecord) {
+        AlertDialog.Builder(this)
+            .setTitle("Silinsin mi?")
+            .setMessage("\"${r.name}\" PDF'i ve ${r.imageUris.size} resmi telefondan silinecek.")
+            .setPositiveButton("Sil") { _, _ ->
+                io.execute {
+                    val failed = MediaSaver.delete(this, allUris(r))
+                    runOnUiThread {
+                        if (failed.isEmpty()) {
+                            RecordStore.remove(this, r.id); reload()
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            pendingDeleteId = r.id
+                            val pi = MediaStore.createDeleteRequest(contentResolver, failed)
+                            deleteRequest.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                        } else {
+                            RecordStore.remove(this, r.id); reload()
+                            Toast.makeText(
+                                this, "Bazı dosyalar silinemedi; Dosyalar uygulamasından silebilirsiniz.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
+    private fun showActions(anchor: View, r: ScanRecord) {
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, "PDF'i aç")
+            menu.add(0, 2, 1, "Yeniden adlandır")
+            menu.add(0, 3, 2, "Paylaş")
+            menu.add(0, 4, 3, "Drive'a gönder")
+            menu.add(0, 5, 4, "Sınıfını değiştir")
+            menu.add(0, 6, 5, "Sil")
+            setOnMenuItemClickListener {
+                when (it.itemId) {
+                    1 -> openPdf(r)
+                    2 -> rename(r)
+                    3 -> share(r)
+                    4 -> sendToDrive(r)
+                    5 -> changeClass(r)
+                    6 -> delete(r)
+                }
+                true
+            }
+        }.show()
+    }
+
+    // ---------- Liste bağdaştırıcısı ----------
+
+    private inner class RecordAdapter : RecyclerView.Adapter<RecordAdapter.VH>() {
+        private val dateFmt = SimpleDateFormat("d MMM yyyy, HH:mm", Locale("tr"))
+
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val thumb: ImageView = v.findViewById(R.id.imgThumb)
+            val title: TextView = v.findViewById(R.id.txtTitle)
+            val subtitle: TextView = v.findViewById(R.id.txtSubtitle)
+            val more: ImageButton = v.findViewById(R.id.btnMore)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_record, parent, false))
+
+        override fun getItemCount() = shown.size
+
+        override fun onBindViewHolder(h: VH, position: Int) {
+            val r = shown[position]
+            h.title.text = r.name
+            val pages = if (r.profile == Profile.EXAM && r.pageCount == 2) "Ön + Arka" else "${r.pageCount} sayfa"
+            h.subtitle.text = "${r.cls}  ·  $pages  ·  ${dateFmt.format(Date(r.createdAt))}"
+            val tf = RecordStore.thumbFile(this@MainActivity, r.id)
+            if (tf.exists()) h.thumb.setImageBitmap(BitmapFactory.decodeFile(tf.path))
+            else h.thumb.setImageResource(R.drawable.ic_document_scanner)
+            h.itemView.setOnClickListener { openPdf(r) }
+            h.more.setOnClickListener { showActions(it, r) }
+        }
     }
 }

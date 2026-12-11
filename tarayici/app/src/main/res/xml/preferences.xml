@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory app:title="Akıllı Tarama (Google tarayıcısı)">
+        <ListPreference
+            app:key="scanner_mode"
+            app:title="Tarama modu"
+            app:entries="@array/scanner_mode_entries"
+            app:entryValues="@array/scanner_mode_values"
+            app:defaultValue="full"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            app:key="gallery_import"
+            app:title="Galeriden içe aktarma"
+            app:summary="Tarayıcıda galeriden fotoğraf seçme düğmesini göster"
+            app:defaultValue="true" />
+        <Preference
+            app:key="smart_note"
+            app:selectable="false"
+            app:summary="Not: Google tarayıcısında flaş ve otomatik çekim her açılışta varsayılanla başlar; bunları tarama ekranındaki düğmelerden değiştirin. Tam kontrol için Manuel Kamera'yı kullanın." />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Manuel Kamera">
+        <ListPreference
+            app:key="flash_mode"
+            app:title="Flaş başlangıç durumu"
+            app:entries="@array/flash_entries"
+            app:entryValues="@array/flash_values"
+            app:defaultValue="on"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            app:key="camera_resolution"
+            app:title="Çekim çözünürlüğü"
+            app:entries="@array/resolution_entries"
+            app:entryValues="@array/resolution_values"
+            app:defaultValue="max"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            app:key="show_grid"
+            app:title="Hizalama ızgarası"
+            app:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Kayıt (PDF ve JPEG)">
+        <ListPreference
+            app:key="jpeg_quality"
+            app:title="Resim kalitesi"
+            app:entries="@array/quality_entries"
+            app:entryValues="@array/quality_values"
+            app:defaultValue="85"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            app:key="max_side"
+            app:title="Çözünürlük sınırı"
+            app:entries="@array/max_side_entries"
+            app:entryValues="@array/max_side_values"
+            app:defaultValue="2480"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            app:key="grayscale"
+            app:title="Siyah-beyaz kaydet"
+            app:summary="Renkli taramaları gri tonlamaya çevirir (fotokopi için uygun)"
+            app:defaultValue="false" />
+        <ListPreference
+            app:key="pdf_page"
+            app:title="PDF sayfa boyutu"
+            app:entries="@array/pdf_page_entries"
+            app:entryValues="@array/pdf_page_values"
+            app:defaultValue="a4"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Sınıflar">
+        <EditTextPreference
+            app:key="classes"
+            app:title="Sınıf listesi"
+            app:dialogMessage="Sınıfları virgülle ayırın. Örnek: 6/B, 7/D, 8/D"
+            app:defaultValue="6/B, 7/D, 8/D"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+</PreferenceScreen>
