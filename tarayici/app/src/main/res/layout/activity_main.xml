@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/app_name"
+            android:textColor="@color/primary_dark"
+            android:textSize="30sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Her tarama hem PDF hem resim (JPEG) olarak kaydedilir."
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnExam"
+            style="@style/BigButton"
+            android:backgroundTint="@color/exam"
+            android:text="📝  Sınav Kâğıdı\n(Ön + Arka → tek PDF)" />
+
+        <Button
+            android:id="@+id/btnSingle"
+            style="@style/BigButton"
+            android:text="📄  Tek Sayfa Belge" />
+
+        <Button
+            android:id="@+id/btnMulti"
+            style="@style/BigButton"
+            android:text="📚  Çok Sayfalı Belge" />
+
+        <TextView
+            android:id="@+id/txtStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Bir tarama türü seçin."
+            android:textSize="17sp" />
+
+        <LinearLayout
+            android:id="@+id/resultPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/btnOpenPdf"
+                style="@style/SmallButton"
+                android:text="PDF'i Aç" />
+
+            <Button
+                android:id="@+id/btnShare"
+                style="@style/SmallButton"
+                android:text="Paylaş (PDF + resimler)" />
+
+            <Button
+                android:id="@+id/btnDrive"
+                style="@style/SmallButton"
+                android:text="Drive'a Kaydet" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>
