@@ -60,14 +60,16 @@ class CameraActivity : AppCompatActivity() {
         private const val EXTRA_DIR = "dir"
         private const val EXTRA_MAX = "max"
 
-        /** Sabit durma süresi (ms) dolunca otomatik çekilir. */
-        private const val STABLE_MS = 700L
-        /** Köşeler bu kadar (normalize) kıpırdarsa sabitlik sayacı sıfırlanır. */
-        private const val MOVE_TOLERANCE = 0.02f
-        /** Benzerlik bunun üzerindeyse "Sayfa zaten tarandı". */
-        private const val DUPLICATE_CORR = 0.80f
-        /** Yeni çekim için benzerlik bunun altına düşmeli (sayfa çevrildi). */
-        private const val REARM_CORR = 0.65f
+        /** Görüntü bu süre (ms) sabit kalınca otomatik çekilir. */
+        private const val STABLE_MS = 800L
+        /** Ardışık iki karenin benzerliği bunun üzerindeyse telefon sabit sayılır. */
+        private const val STILL_CORR = 0.90f
+        /** Benzerlik bunun altına düşerse sayfa çevrildi / kadraj değişti sayılır (kilit açılır). */
+        private const val REARM_CORR = 0.55f
+        /** Görüntünün ortasında yazı olduğunu gösteren en az kenar yoğunluğu. */
+        private const val MIN_TEXT = 0.015
+        /** Bulunan köşeler bu süreden (ms) eskiyse kırpma için kullanılmaz. */
+        private const val CORNER_MAX_AGE = 700L
         private const val COOLDOWN_MS = 1200L
 
         /** [maxPages] 0 ise sınırsız. */
@@ -115,13 +117,13 @@ class CameraActivity : AppCompatActivity() {
     private val capturing = AtomicBoolean(false)
     @Volatile private var cooldownUntil = 0L
     @Volatile private var armed = true
-    @Volatile private var lastFingerprint: FloatArray? = null
-    @Volatile private var latestFingerprint: FloatArray? = null
+    /** Son çekim anındaki sahne parmak izi. */
+    @Volatile private var capturedScene: FloatArray? = null
+    @Volatile private var latestScene: FloatArray? = null
     @Volatile private var latestCorners: FloatArray? = null
     @Volatile private var latestCornersAt = 0L
-    private var prevCorners: FloatArray? = null
+    private var prevScene: FloatArray? = null
     private var stableSince = 0L
-    private var lostFrames = 0
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -333,9 +335,9 @@ class CameraActivity : AppCompatActivity() {
 
     private enum class Status(val text: String) {
         SEARCHING("Belgeler aranıyor"),
-        EDGE("Belge kenarlarını görünür alana taşıyın"),
+        HOLD("Sabit tutun…"),
         SCANNING("Taranıyor…"),
-        DUPLICATE("Sayfa zaten tarandı"),
+        DUPLICATE("Sayfa zaten tarandı — sayfayı çevirin"),
         MANUAL("Otomatik tarama KAPALI — deklanşöre basın"),
         LIMIT("Sayfa sınırına ulaşıldı — ok düğmesine basın")
     }
@@ -365,57 +367,61 @@ class CameraActivity : AppCompatActivity() {
         return small
     }
 
+    /**
+     * Otomatik çekim kenar bulmaya bağlı değildir:
+     * görüntü 0,8 sn sabit kalır ve ortada yazı varsa çekilir. Çekimden sonra kilitlenir;
+     * görüntü belirgin şekilde değişince (sayfa çevrildi) kilit açılır.
+     * Kenar bulma yalnızca kırpma önerisi ve çerçeve çizimi içindir.
+     */
     private fun analyze(img: ImageProxy) {
         val gray = grayFrame(img)
         try {
             val now = SystemClock.uptimeMillis()
+            val scene = DocDetector.sceneFingerprint(gray)
+            val text = DocDetector.textDensity(gray)
             val c = DocDetector.detect(gray)
 
-            if (c == null) {
-                if (++lostFrames >= 4) armed = true
-                prevCorners = null
-                latestFingerprint = null
-                post(if (limitReached()) Status.LIMIT else if (autoEnabled) Status.SEARCHING else Status.MANUAL, null, DetectionOverlay.Look.TRACKING)
-                return
+            val touching = c != null && DocDetector.touchesBorder(c)
+            if (c != null && !touching) { latestCorners = c; latestCornersAt = now }
+            val look = if (touching) DetectionOverlay.Look.WARNING else DetectionOverlay.Look.TRACKING
+
+            // Sabitlik: ardışık kareler birbirine çok benziyorsa telefon kıpırdamıyor.
+            val prev = prevScene
+            val frameCorr = if (prev != null && scene != null) DocDetector.correlation(prev, scene) else 0f
+            prevScene = scene
+            if (frameCorr < STILL_CORR) stableSince = now
+            latestScene = scene
+            val stable = now - stableSince >= STABLE_MS
+
+            // Kilit: büyük hareket ya da çekilen sahneden belirgin fark = sayfa çevrildi.
+            val last = capturedScene
+            if (!armed && (frameCorr < REARM_CORR ||
+                        (last != null && scene != null && DocDetector.correlation(last, scene) < REARM_CORR))) {
+                armed = true
             }
-            lostFrames = 0
 
-            val prev = prevCorners
-            if (prev == null || DocDetector.maxDelta(prev, c) > MOVE_TOLERANCE) stableSince = now
-            prevCorners = c
-
-            val fp = DocDetector.fingerprint(gray, c)
-            latestFingerprint = fp
-            val touching = DocDetector.touchesBorder(c)
-            if (!touching) { latestCorners = c; latestCornersAt = now }
-
-            if (limitReached()) { post(Status.LIMIT, c, DetectionOverlay.Look.TRACKING); return }
-            if (touching) { post(Status.EDGE, c, DetectionOverlay.Look.WARNING); return }
-            if (!autoEnabled) { post(Status.MANUAL, c, DetectionOverlay.Look.TRACKING); return }
+            if (limitReached()) { post(Status.LIMIT, c, look); return }
+            if (!autoEnabled) { post(Status.MANUAL, c, look); return }
             if (capturing.get() || now < cooldownUntil) { post(Status.SCANNING, c, DetectionOverlay.Look.READY); return }
+            if (!armed) { post(if (stable) Status.DUPLICATE else Status.SEARCHING, c, look); return }
+            if (scene == null || text < MIN_TEXT) { post(Status.SEARCHING, c, look); return }
+            if (!stable) { post(Status.HOLD, c, look); return }
 
-            // Aynı sayfa kontrolü: son çekilenden belirgin şekilde farklı olmadıkça yeniden çekme.
-            val last = lastFingerprint
-            val corr = if (last != null && fp != null) DocDetector.correlation(last, fp) else 0f
-            if (!armed && corr < REARM_CORR) armed = true
-            if (!armed) {
-                val stable = now - stableSince >= STABLE_MS
-                post(if (stable && corr > DUPLICATE_CORR) Status.DUPLICATE else Status.SCANNING, c, DetectionOverlay.Look.TRACKING)
-                return
-            }
-
-            if (now - stableSince >= STABLE_MS && fp != null) {
-                if (capturing.compareAndSet(false, true)) {
-                    runOnUiThread {
-                        overlay.show(c, DetectionOverlay.Look.READY)
-                        takePicture(c, fp)
-                    }
+            if (capturing.compareAndSet(false, true)) {
+                val corners = recentCorners(now)
+                runOnUiThread {
+                    overlay.show(corners.takeUnless { it === ScanPage.FULL }, DetectionOverlay.Look.READY)
+                    txtStatus.text = Status.SCANNING.text
+                    takePicture(corners, scene)
                 }
-            } else post(Status.SCANNING, c, DetectionOverlay.Look.TRACKING)
+            }
         } finally {
             gray.release()
         }
     }
+
+    private fun recentCorners(now: Long): FloatArray =
+        latestCorners?.takeIf { now - latestCornersAt < CORNER_MAX_AGE } ?: ScanPage.FULL
 
     private fun post(s: Status, c: FloatArray?, look: DetectionOverlay.Look) = runOnUiThread {
         if (isFinishing) return@runOnUiThread
@@ -430,9 +436,7 @@ class CameraActivity : AppCompatActivity() {
     private fun manualCapture() {
         if (limitReached()) { finishWithPages(); return }
         if (!capturing.compareAndSet(false, true)) return
-        val now = SystemClock.uptimeMillis()
-        val c = latestCorners?.takeIf { now - latestCornersAt < 800 } ?: ScanPage.FULL
-        takePicture(c, latestFingerprint)
+        takePicture(recentCorners(SystemClock.uptimeMillis()), latestScene)
     }
 
     private fun takePicture(corners: FloatArray, fp: FloatArray?) {
@@ -461,7 +465,7 @@ class CameraActivity : AppCompatActivity() {
                     makeThumb(page)
                     updateCount()
 
-                    lastFingerprint = fp
+                    capturedScene = fp
                     armed = false
                     cooldownUntil = SystemClock.uptimeMillis() + COOLDOWN_MS
                     btnShutter.isEnabled = true

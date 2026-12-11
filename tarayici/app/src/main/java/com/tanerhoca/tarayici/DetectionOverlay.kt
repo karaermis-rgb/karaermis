@@ -46,7 +46,7 @@ class DetectionOverlay @JvmOverloads constructor(ctx: Context, attrs: AttributeS
             Look.READY -> Color.rgb(52, 168, 83)
             Look.WARNING -> Color.rgb(251, 188, 4)
         }
-        fill.color = Color.argb(70, Color.red(color), Color.green(color), Color.blue(color))
+        fill.color = Color.argb(40, Color.red(color), Color.green(color), Color.blue(color))
         stroke.color = color
         canvas.drawPath(path, fill)
         canvas.drawPath(path, stroke)
