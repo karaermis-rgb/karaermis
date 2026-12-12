@@ -69,6 +69,13 @@ class CameraActivity : AppCompatActivity() {
         private const val REARM_CORR = 0.55f
         /** Görüntünün ortasında yazı olduğunu gösteren en az kenar yoğunluğu. */
         private const val MIN_TEXT = 0.015
+        /** Bunun üstü kaldırım, halı gibi dokulu zemin sayılır, çekilmez. */
+        private const val MAX_TEXT = 0.16
+        private const val MAX_STROKES = 0.12
+        /** Kilidin açılması için çekilen sahneden bu kadar ardışık kare boyunca farklı görüntü gerekir. */
+        private const val REARM_FRAMES = 3
+        /** Kilit açıldıktan sonra sahne son çekime bu kadar benziyorsa aynı sayfadır, çekilmez. */
+        private const val DUPLICATE_CORR = 0.90f
         /** Bulunan köşeler bu süreden (ms) eskiyse kırpma için kullanılmaz. */
         private const val CORNER_MAX_AGE = 700L
         private const val COOLDOWN_MS = 1200L
@@ -128,6 +135,7 @@ class CameraActivity : AppCompatActivity() {
     @Volatile private var latestCornersAt = 0L
     private var prevScene: FloatArray? = null
     private var stableSince = 0L
+    private var changedFrames = 0
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -385,7 +393,8 @@ class CameraActivity : AppCompatActivity() {
         try {
             val now = SystemClock.uptimeMillis()
             val scene = DocDetector.sceneFingerprint(gray)
-            val text = DocDetector.textDensity(gray)
+            val tex = DocDetector.texture(gray)
+            val pageLike = tex.edges >= MIN_TEXT && tex.edges <= MAX_TEXT && tex.strokes <= MAX_STROKES
             val c = DocDetector.detect(gray)
 
             val touching = c != null && DocDetector.touchesBorder(c)
@@ -400,19 +409,21 @@ class CameraActivity : AppCompatActivity() {
             latestScene = scene
             val stable = now - stableSince >= STABLE_MS
 
-            // Kilit: büyük hareket ya da çekilen sahneden belirgin fark = sayfa çevrildi.
+            // Kilit: görüntü çekilen sahneden birkaç kare boyunca belirgin farklıysa sayfa çevrilmiştir.
+            // (Tek karelik titreme, netleme ya da ışık değişimi kilidi açmaz.)
             val last = capturedScene
-            if (!armed && (frameCorr < REARM_CORR ||
-                        (last != null && scene != null && DocDetector.correlation(last, scene) < REARM_CORR))) {
-                armed = true
-            }
+            val lastCorr = if (last != null && scene != null) DocDetector.correlation(last, scene) else 0f
+            changedFrames = if (lastCorr < REARM_CORR) changedFrames + 1 else 0
+            if (!armed && changedFrames >= REARM_FRAMES) armed = true
 
             if (limitReached()) { post(Status.LIMIT, c, look); return }
             if (!autoEnabled) { post(Status.MANUAL, c, look); return }
             if (capturing.get() || now < cooldownUntil) { post(Status.SCANNING, c, DetectionOverlay.Look.READY); return }
             if (!armed) { post(if (stable) Status.DUPLICATE else Status.SEARCHING, c, look); return }
-            if (scene == null || text < MIN_TEXT) { post(Status.SEARCHING, c, look); return }
+            if (scene == null || !pageLike) { post(Status.SEARCHING, c, look); return }
             if (!stable) { post(Status.HOLD, c, look); return }
+            // Kilit açıldı ama aynı sayfaya geri dönülmüş (telefon kaldırılıp yeniden tutuldu).
+            if (last != null && lastCorr >= DUPLICATE_CORR) { post(Status.DUPLICATE, c, look); return }
 
             if (capturing.compareAndSet(false, true)) {
                 val corners = recentCorners(now)

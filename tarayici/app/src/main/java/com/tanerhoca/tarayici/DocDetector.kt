@@ -96,17 +96,30 @@ object DocDetector {
         }
     }
 
-    /** Görüntünün ortasındaki kenar yoğunluğu. Yazılı sayfada ~0,04-0,10; boş yüzeyde ~0. */
-    fun textDensity(gray: Mat): Double {
+    /** [edges]: ortadaki kenar yoğunluğu, [strokes]: açık zemin üstündeki ince koyu çizgilerin oranı. */
+    class Texture(val edges: Double, val strokes: Double)
+
+    /**
+     * Görüntünün ortasında yazılı sayfa var mı ölçer.
+     * Ölçümler (400 px kare, orta %60): yazılı sayfa kenar 0,035–0,15 / çizgi 0–0,10;
+     * boş masa ~0; kaldırım, halı gibi dokulu zemin kenar 0,17–0,29 / çizgi 0,05–0,23.
+     */
+    fun texture(gray: Mat): Texture {
         val w = gray.cols(); val h = gray.rows()
         val roi = gray.submat(Rect((w * 0.2).toInt(), (h * 0.2).toInt(), (w * 0.6).toInt(), (h * 0.6).toInt()))
-        val b = Mat(); val e = Mat()
+        val b = Mat(); val e = Mat(); val bh = Mat()
         try {
             Imgproc.GaussianBlur(roi, b, Size(3.0, 3.0), 0.0)
             Imgproc.Canny(b, e, 40.0, 120.0)
-            return Core.countNonZero(e).toDouble() / (e.rows() * e.cols())
+            val total = (e.rows() * e.cols()).toDouble()
+            val edges = Core.countNonZero(e) / total
+            val k = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(9.0, 9.0))
+            Imgproc.morphologyEx(roi, bh, Imgproc.MORPH_BLACKHAT, k)
+            k.release()
+            Imgproc.threshold(bh, bh, 40.0, 255.0, Imgproc.THRESH_BINARY)
+            return Texture(edges, Core.countNonZero(bh) / total)
         } finally {
-            roi.release(); b.release(); e.release()
+            roi.release(); b.release(); e.release(); bh.release()
         }
     }
 

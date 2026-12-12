@@ -11,8 +11,8 @@ android {
         applicationId = "com.tanerhoca.tarayici"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "3.2"
+        versionCode = 6
+        versionName = "3.2.1"
 
         // Yalnızca 64-bit ARM (Android 10+ telefonların neredeyse tamamı); APK boyutunu küçük tutar.
         ndk { abiFilters += listOf("arm64-v8a") }
