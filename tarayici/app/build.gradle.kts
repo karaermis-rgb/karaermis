@@ -11,8 +11,8 @@ android {
         applicationId = "com.tanerhoca.tarayici"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "3.1"
+        versionCode = 5
+        versionName = "3.2"
 
         // Yalnızca 64-bit ARM (Android 10+ telefonların neredeyse tamamı); APK boyutunu küçük tutar.
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -62,6 +62,7 @@ dependencies {
     implementation("androidx.camera:camera-view:$camerax")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("org.opencv:opencv:4.12.0")
+    implementation("com.google.android.gms:play-services-auth:21.4.0")
 
     testImplementation("junit:junit:4.13.2")
 }

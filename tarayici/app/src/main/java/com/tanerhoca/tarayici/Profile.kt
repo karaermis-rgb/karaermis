@@ -12,7 +12,9 @@ enum class Profile(
 ) {
     EXAM("Sınav Kâğıdı", "Sinav", 0, 2, true),
     SINGLE("Tek Sayfa Belge", "Belge", 1, 0, false),
-    MULTI("Çok Sayfalı Belge", "CokSayfa", 0, 0, false);
+    MULTI("Çok Sayfalı Belge", "CokSayfa", 0, 0, false),
+    /** Açık kitabın iki sayfası tek çekimde alınır ve ikiye bölünür. */
+    BOOK("Kitap (çift sayfa)", "Kitap", 0, 0, false);
 
     /** Sayfa resim dosyası eki: sınavda ön/arka, diğerlerinde s01, s02... */
     fun pageSuffix(index: Int): String = when {

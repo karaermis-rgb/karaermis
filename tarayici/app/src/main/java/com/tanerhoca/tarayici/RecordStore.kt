@@ -15,12 +15,17 @@ data class ScanRecord(
     val pageCount: Int,
     val pdfUri: String?,
     val imageUris: List<String>,
-    val suffixes: List<String>
+    val suffixes: List<String>,
+    /** Drive'a yüklendi mi. */
+    var driveDone: Boolean = false,
+    /** Son Drive yükleme hatası; null = hata yok. */
+    var driveError: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("cls", cls); put("profile", profile.name)
         put("createdAt", createdAt); put("pageCount", pageCount); put("pdfUri", pdfUri ?: "")
         put("imageUris", JSONArray(imageUris)); put("suffixes", JSONArray(suffixes))
+        put("driveDone", driveDone); put("driveError", driveError ?: "")
     }
 
     companion object {
@@ -38,7 +43,9 @@ data class ScanRecord(
                 pageCount = o.getInt("pageCount"),
                 pdfUri = o.optString("pdfUri").ifEmpty { null },
                 imageUris = list("imageUris"),
-                suffixes = list("suffixes")
+                suffixes = list("suffixes"),
+                driveDone = o.optBoolean("driveDone", false),
+                driveError = o.optString("driveError").ifEmpty { null }
             )
         }
     }
@@ -71,6 +78,8 @@ object RecordStore {
     }
 
     fun add(ctx: Context, r: ScanRecord) = save(ctx, load(ctx).apply { add(0, r) })
+
+    fun get(ctx: Context, id: String) = load(ctx).firstOrNull { it.id == id }
 
     fun update(ctx: Context, r: ScanRecord) =
         save(ctx, load(ctx).map { if (it.id == r.id) r else it })

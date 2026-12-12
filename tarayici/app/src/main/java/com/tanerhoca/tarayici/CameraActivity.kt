@@ -59,6 +59,7 @@ class CameraActivity : AppCompatActivity() {
         const val RESULT_PAGES = "pages"
         private const val EXTRA_DIR = "dir"
         private const val EXTRA_MAX = "max"
+        private const val EXTRA_BOOK = "book"
 
         /** Görüntü bu süre (ms) sabit kalınca otomatik çekilir. */
         private const val STABLE_MS = 800L
@@ -73,10 +74,11 @@ class CameraActivity : AppCompatActivity() {
         private const val COOLDOWN_MS = 1200L
 
         /** [maxPages] 0 ise sınırsız. */
-        fun intent(ctx: Context, dir: File, maxPages: Int) =
+        fun intent(ctx: Context, dir: File, maxPages: Int, book: Boolean = false) =
             Intent(ctx, CameraActivity::class.java)
                 .putExtra(EXTRA_DIR, dir.path)
                 .putExtra(EXTRA_MAX, maxPages)
+                .putExtra(EXTRA_BOOK, book)
     }
 
     private enum class Flash(val label: String, val icon: Int) {
@@ -87,6 +89,8 @@ class CameraActivity : AppCompatActivity() {
 
     private lateinit var dir: File
     private var maxPages = 0
+    /** Kitap modu: her çekim iki sayfaya bölünür. */
+    private var book = false
     private val pages = mutableListOf<ScanPage>()
     private val thumbs = HashMap<Long, Bitmap>()
 
@@ -140,10 +144,13 @@ class CameraActivity : AppCompatActivity() {
 
         dir = File(intent.getStringExtra(EXTRA_DIR)!!).apply { mkdirs() }
         maxPages = intent.getIntExtra(EXTRA_MAX, 0)
+        book = intent.getBooleanExtra(EXTRA_BOOK, false)
         pages.addAll(ScanPage.listFromJson(savedInstanceState?.getString(RESULT_PAGES)))
 
         previewView = findViewById(R.id.preview)
         overlay = findViewById(R.id.detection)
+        overlay.bookGuide = book
+        if (book) Toast.makeText(this, "Kitabı yatık tutun: sol sayfa üstte (1), sağ sayfa altta (2).", Toast.LENGTH_LONG).show()
         txtStatus = findViewById(R.id.txtStatus)
         txtCount = findViewById(R.id.txtCount)
         btnShutter = findViewById(R.id.btnShutter)
@@ -459,10 +466,13 @@ class CameraActivity : AppCompatActivity() {
                         rotation = 0, filter = Prefs.defaultFilter(this@CameraActivity),
                         enhance = Prefs.enhanceDefault(this@CameraActivity)
                     )
-                    pages += page
-                    thumbAdapter.notifyItemInserted(pages.size - 1)
+                    // Önizleme ve çekim 3:4 dikey; kitap modunda iki sayfaya böl.
+                    val newPages = if (book) ScanPage.splitBook(page, 3f / 4f) else listOf(page)
+                    val start = pages.size
+                    pages += newPages
+                    thumbAdapter.notifyItemRangeInserted(start, newPages.size)
                     thumbList.scrollToPosition(pages.size - 1)
-                    makeThumb(page)
+                    newPages.forEach { makeThumb(it) }
                     updateCount()
 
                     capturedScene = fp

@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -27,10 +28,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.Collections
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -98,8 +96,45 @@ class SessionActivity : AppCompatActivity() {
                     ScanPage(ScanPage.newId(), f.path, ScanPage.FULL.copyOf(), 0, PageFilter.ORIGINAL, false)
                 }.getOrNull()
             }
-            runOnUiThread { pages.addAll(added); afterAcquire(added.size) }
+            val final = if (profile == Profile.BOOK) added.flatMap { splitPage(it) } else added
+            runOnUiThread { pages.addAll(final); afterAcquire(final.size) }
         }
+    }
+
+    private val galleryLauncher = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(30)
+    ) { uris ->
+        if (uris.isEmpty()) { afterAcquire(0); return@registerForActivityResult }
+        val filter = Prefs.defaultFilter(this)
+        val enhance = Prefs.enhanceDefault(this)
+        io.execute {
+            val added = uris.mapNotNull { uri ->
+                runCatching {
+                    val f = File(sessionDir, "p_${System.nanoTime()}.jpg")
+                    contentResolver.openInputStream(uri).use { input ->
+                        f.outputStream().use { requireNotNull(input).copyTo(it) }
+                    }
+                    // Fotoğrafta kâğıdın kenarları bulunursa kırp, bulunamazsa olduğu gibi al.
+                    val small = ImageTools.decodeOriented(f, 800)
+                    val c = PageRenderer.detectInBitmap(small) ?: ScanPage.FULL.copyOf()
+                    small.recycle()
+                    ScanPage(ScanPage.newId(), f.path, c, 0, filter, enhance)
+                }.getOrNull()
+            }
+            val final = if (profile == Profile.BOOK) added.flatMap { splitPage(it) } else added
+            runOnUiThread {
+                if (added.size < uris.size) Toast.makeText(this, "Bazı fotoğraflar açılamadı.", Toast.LENGTH_SHORT).show()
+                pages.addAll(final); afterAcquire(final.size)
+            }
+        }
+    }
+
+    /** Kitap çekimini iki sayfaya böler (ana iş parçacığı dışında çağırın). */
+    private fun splitPage(p: ScanPage): List<ScanPage> {
+        val b = ImageTools.rotate(ImageTools.decodeOriented(File(p.original), 400), p.rotation)
+        val aspect = b.width.toFloat() / b.height
+        b.recycle()
+        return ScanPage.splitBook(p, aspect)
     }
 
     private val cameraLauncher = registerForActivityResult(
@@ -202,8 +237,16 @@ class SessionActivity : AppCompatActivity() {
         PopupMenu(this, anchor).apply {
             menu.add(0, 1, 0, "Sürekli Tarama")
             menu.add(0, 2, 1, "Google Tarayıcı")
+            menu.add(0, 3, 2, "Galeriden ekle")
+            if (current() != null) menu.add(0, 4, 3, "Seçili sayfayı ikiye böl (kitap)")
             setOnMenuItemClickListener {
-                acquire(if (it.itemId == 1) Prefs.METHOD_CONTINUOUS else Prefs.METHOD_SMART); true
+                when (it.itemId) {
+                    1 -> acquire(Prefs.METHOD_CONTINUOUS)
+                    2 -> acquire(Prefs.METHOD_SMART)
+                    3 -> acquire(Prefs.METHOD_GALLERY)
+                    4 -> splitCurrent()
+                }
+                true
             }
         }.show()
     }
@@ -214,8 +257,30 @@ class SessionActivity : AppCompatActivity() {
             Toast.makeText(this, "Bu profil en fazla ${profile.maxPages} sayfa alır.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (method == Prefs.METHOD_SMART) startGoogle(rem)
-        else cameraLauncher.launch(CameraActivity.intent(this, sessionDir, rem ?: 0))
+        when (method) {
+            Prefs.METHOD_SMART -> startGoogle(rem)
+            Prefs.METHOD_GALLERY -> galleryLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+            else -> cameraLauncher.launch(
+                CameraActivity.intent(this, sessionDir, rem ?: 0, book = profile == Profile.BOOK)
+            )
+        }
+    }
+
+    private fun splitCurrent() {
+        val p = current() ?: return
+        io.execute {
+            val halves = runCatching { splitPage(p) }.getOrNull() ?: return@execute
+            runOnUiThread {
+                val i = pages.indexOf(p)
+                if (i < 0) return@runOnUiThread
+                pages.removeAt(i)
+                pages.addAll(i, halves)
+                selected = i
+                refresh()
+            }
+        }
     }
 
     private fun startGoogle(rem: Int?) {
@@ -276,6 +341,7 @@ class SessionActivity : AppCompatActivity() {
         txtHint.text = when {
             profile == Profile.EXAM && n < 2 -> "Arka yüz eksik: + düğmesiyle arka yüzü tarayın."
             profile == Profile.EXAM && n > 2 -> "Sınav kâğıdı 2 sayfa olmalı; fazla sayfayı silin."
+            profile == Profile.BOOK -> "Her çekim iki sayfaya bölündü. Yanlış bölünen sayfayı \"Kırp ve döndür\" ile düzeltin."
             n > 1 -> "Sırayı değiştirmek için küçük resme basılı tutup sürükleyin."
             else -> ""
         }
@@ -342,7 +408,8 @@ class SessionActivity : AppCompatActivity() {
             .setMessage("${profile.pageLabel(selected)} silinsin mi?")
             .setPositiveButton("Sil") { _, _ ->
                 pages.remove(p)
-                File(p.original).delete()
+                // Kitap sayfalarında iki yarı aynı fotoğrafı kullanır; son kullanan silinince sil.
+                if (pages.none { it.original == p.original }) File(p.original).delete()
                 if (pages.isEmpty()) acquire(Prefs.lastMethod(this))
                 else refresh()
             }
@@ -404,15 +471,13 @@ class SessionActivity : AppCompatActivity() {
 
         val quality = Prefs.jpegQuality(this)
         val maxSide = ImageTools.effectiveMaxSide(Prefs.maxSide(this))
-        val a4 = Prefs.pdfA4(this)
+        val paper = Prefs.pdfPaper(this)
         val snapshot = pages.toList()
 
         io.execute {
             try {
                 val id = UUID.randomUUID().toString()
-                val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date())
-                val classPart = if (cls == Prefs.OTHER_CLASS) "" else "_${Prefs.folderName(cls)}"
-                val base = "${profile.filePrefix}${classPart}_$stamp"
+                val base = Naming.build(this, profile, cls)
 
                 val pdfPages = mutableListOf<MiniPdf.Page>()
                 val imageUris = mutableListOf<String>()
@@ -432,7 +497,7 @@ class SessionActivity : AppCompatActivity() {
                 }
 
                 val pdfUri = MediaSaver.insert(this, "$base.pdf", "application/pdf", cls) { out ->
-                    MiniPdf.write(out, pdfPages, a4)
+                    MiniPdf.write(out, pdfPages, paper)
                 }
 
                 RecordStore.add(
@@ -443,10 +508,13 @@ class SessionActivity : AppCompatActivity() {
                     )
                 )
                 sessionDir.deleteRecursively()
+                val drive = Prefs.driveAuto(this) && Prefs.driveConnected(this)
+                if (drive) DriveSync.enqueue(this, id)
 
                 runOnUiThread {
                     savingDialog?.dismiss()
-                    Toast.makeText(this, "Kaydedildi: $base.pdf", Toast.LENGTH_LONG).show()
+                    val extra = if (drive) " — Drive'a yükleniyor…" else ""
+                    Toast.makeText(this, "Kaydedildi: $base.pdf$extra", Toast.LENGTH_LONG).show()
                     setResult(RESULT_OK)
                     finish()
                 }

@@ -49,18 +49,43 @@
     </string-array>
 
     <string-array name="pdf_page_entries">
-        <item>A4 sayfaya sığdır</item>
-        <item>Görüntü oranında</item>
+        <item>A4 (210×297 mm)</item>
+        <item>A5 (148×210 mm)</item>
+        <item>Letter (216×279 mm)</item>
+        <item>Kenarlıksız, görüntü oranında</item>
     </string-array>
     <string-array name="pdf_page_values">
-        <item>a4</item><item>image</item>
+        <item>a4</item><item>a5</item><item>letter</item><item>image</item>
+    </string-array>
+
+    <string-array name="theme_entries">
+        <item>Sistem</item><item>Açık</item><item>Koyu</item>
+    </string-array>
+    <string-array name="theme_values">
+        <item>system</item><item>light</item><item>dark</item>
+    </string-array>
+
+    <string-array name="name_entries">
+        <item>Tür_Sınıf_Tarih_Saat (Sinav_7D_2026-12-12_16-35)</item>
+        <item>Sınıf_Tür_Tarih (7D_Sinav_2026-12-12)</item>
+        <item>Sınıf_Tarih_Saat (7D_2026-12-12_16-35)</item>
+        <item>Tür_Numara (Sinav_001)</item>
+        <item>Tarama_Numara (Tarama_001)</item>
+    </string-array>
+    <string-array name="name_values">
+        <item>{tur}_{sinif}_{tarih}_{saat}</item>
+        <item>{sinif}_{tur}_{tarih}</item>
+        <item>{sinif}_{tarih}_{saat}</item>
+        <item>{tur}_{no}</item>
+        <item>Tarama_{no}</item>
     </string-array>
     <string-array name="filter_entries">
         <item>Orijinal (renkli)</item>
         <item>Gri</item>
         <item>Siyah-beyaz (fotokopi gibi)</item>
+        <item>Beyaz tahta</item>
     </string-array>
     <string-array name="filter_values">
-        <item>original</item><item>gray</item><item>bw</item>
+        <item>original</item><item>gray</item><item>bw</item><item>whiteboard</item>
     </string-array>
 </resources>

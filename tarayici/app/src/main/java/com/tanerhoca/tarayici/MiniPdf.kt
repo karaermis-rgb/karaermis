@@ -10,10 +10,18 @@ import java.util.Locale
 object MiniPdf {
     class Page(val jpeg: ByteArray, val width: Int, val height: Int)
 
-    private const val A4_W = 595.28f
-    private const val A4_H = 841.89f
+    /** Dikey ölçüler (pt). */
+    enum class Paper(val w: Float, val h: Float) {
+        A4(595.28f, 841.89f), A5(419.53f, 595.28f), LETTER(612f, 792f)
+    }
 
-    fun write(out: OutputStream, pages: List<Page>, a4: Boolean) {
+    private const val A4_W = 595.28f
+
+    fun write(out: OutputStream, pages: List<Page>, a4: Boolean) =
+        write(out, pages, if (a4) Paper.A4 else null)
+
+    /** [paper] null ise sayfa görüntü oranındadır (genişlik A4 kadar). */
+    fun write(out: OutputStream, pages: List<Page>, paper: Paper?) {
         val w = CountingWriter(out)
         val offsets = mutableMapOf<Int, Long>()
         // Nesne numaraları: 1 katalog, 2 sayfalar, her sayfa için 3 nesne (sayfa, içerik, resim)
@@ -33,8 +41,8 @@ object MiniPdf {
 
         pages.forEachIndexed { i, pg ->
             val landscape = pg.width > pg.height
-            val (pw, ph) = if (a4) {
-                if (landscape) A4_H to A4_W else A4_W to A4_H
+            val (pw, ph) = if (paper != null) {
+                if (landscape) paper.h to paper.w else paper.w to paper.h
             } else {
                 A4_W to A4_W * pg.height / pg.width
             }

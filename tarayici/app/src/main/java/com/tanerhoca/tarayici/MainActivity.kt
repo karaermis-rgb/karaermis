@@ -105,8 +105,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        DriveSync.listener = { reload() }
         buildChips()
         reload()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        DriveSync.listener = null
     }
 
     override fun onDestroy() {
@@ -158,12 +164,20 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(v)
 
         val toggle = v.findViewById<MaterialButtonToggleGroup>(R.id.toggleMethod)
-        toggle.check(if (Prefs.lastMethod(this) == Prefs.METHOD_SMART) R.id.btnSmart else R.id.btnContinuous)
+        toggle.check(
+            when (Prefs.lastMethod(this)) {
+                Prefs.METHOD_SMART -> R.id.btnSmart
+                Prefs.METHOD_GALLERY -> R.id.btnGallery
+                else -> R.id.btnContinuous
+            }
+        )
         val txtMethodHint = v.findViewById<TextView>(R.id.txtMethodHint)
         fun updateHint(id: Int) {
-            txtMethodHint.text = if (id == R.id.btnContinuous)
-                "Kamera açık kalır; sayfaları çevirdikçe otomatik çeker. Flaş, netleme ve pozlama sizde."
-            else "Google'ın tarayıcısı. Her taramadan sonra düzenleme ekranına geçer."
+            txtMethodHint.text = when (id) {
+                R.id.btnContinuous -> "Sürekli Tarama: kamera açık kalır; sayfaları çevirdikçe otomatik çeker. Flaş, netleme ve pozlama sizde."
+                R.id.btnGallery -> "Galeri: telefondaki fotoğrafları seçin; kâğıt kenarları bulunursa kırpılır."
+                else -> "Google Tarayıcı: Google'ın tarayıcısı. Her taramadan sonra düzenleme ekranına geçer."
+            }
         }
         updateHint(toggle.checkedButtonId)
         toggle.addOnButtonCheckedListener { _, id, checked -> if (checked) updateHint(id) }
@@ -187,7 +201,11 @@ class MainActivity : AppCompatActivity() {
                 txtError.visibility = View.VISIBLE
                 return
             }
-            val method = if (toggle.checkedButtonId == R.id.btnSmart) Prefs.METHOD_SMART else Prefs.METHOD_CONTINUOUS
+            val method = when (toggle.checkedButtonId) {
+                R.id.btnSmart -> Prefs.METHOD_SMART
+                R.id.btnGallery -> Prefs.METHOD_GALLERY
+                else -> Prefs.METHOD_CONTINUOUS
+            }
             Prefs.setLastMethod(this, method)
             dialog.dismiss()
             startActivity(SessionActivity.intent(this, profile, cls, method))
@@ -196,6 +214,7 @@ class MainActivity : AppCompatActivity() {
         v.findViewById<View>(R.id.btnExam).setOnClickListener { start(Profile.EXAM) }
         v.findViewById<View>(R.id.btnSingle).setOnClickListener { start(Profile.SINGLE) }
         v.findViewById<View>(R.id.btnMulti).setOnClickListener { start(Profile.MULTI) }
+        v.findViewById<View>(R.id.btnBook).setOnClickListener { start(Profile.BOOK) }
 
         dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         dialog.show()
@@ -231,11 +250,41 @@ class MainActivity : AppCompatActivity() {
     private fun share(r: ScanRecord) = startActivity(Intent.createChooser(shareIntent(r), "Paylaş"))
 
     private fun sendToDrive(r: ScanRecord) {
+        // Drive bağlıysa doğrudan yükle; değilse Drive uygulamasının "Kaydet" ekranını aç.
+        if (Prefs.driveConnected(this)) {
+            Toast.makeText(this, "Drive'a yükleniyor…", Toast.LENGTH_SHORT).show()
+            DriveSync.enqueue(this, r.id)
+            return
+        }
         try {
             startActivity(shareIntent(r).setPackage(DRIVE_PACKAGE))
         } catch (e: ActivityNotFoundException) {
             Toast.makeText(this, "Google Drive uygulaması yüklü değil.", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun quickMail(r: ScanRecord) {
+        val to = Prefs.quickEmail(this)
+        if (to.isEmpty()) {
+            Toast.makeText(this, "Önce Ayarlar → Hızlı posta'dan e-posta adresini yazın.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, SettingsActivity::class.java))
+            return
+        }
+        val pdf = r.pdfUri?.let { Uri.parse(it) }
+        if (pdf == null || !MediaSaver.exists(this, pdf)) {
+            Toast.makeText(this, "PDF bulunamadı.", Toast.LENGTH_LONG).show(); return
+        }
+        val subject = if (Prefs.quickDateInSubject(this))
+            "${r.name} - ${SimpleDateFormat("d.MM.yyyy", Locale("tr")).format(Date(r.createdAt))}" else r.name
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, Prefs.quickMessage(this@MainActivity))
+            putExtra(Intent.EXTRA_STREAM, pdf)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(send, "E-posta uygulaması seçin"))
     }
 
     private fun rename(r: ScanRecord) {
@@ -325,9 +374,10 @@ class MainActivity : AppCompatActivity() {
             menu.add(0, 1, 0, "PDF'i aç")
             menu.add(0, 2, 1, "Yeniden adlandır")
             menu.add(0, 3, 2, "Paylaş")
-            menu.add(0, 4, 3, "Drive'a gönder")
-            menu.add(0, 5, 4, "Sınıfını değiştir")
-            menu.add(0, 6, 5, "Sil")
+            menu.add(0, 4, 3, if (Prefs.driveConnected(this@MainActivity)) "Drive'a yükle" else "Drive'a gönder")
+            menu.add(0, 7, 4, "Hızlı posta")
+            menu.add(0, 5, 5, "Sınıfını değiştir")
+            menu.add(0, 6, 6, "Sil")
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> openPdf(r)
@@ -336,6 +386,7 @@ class MainActivity : AppCompatActivity() {
                     4 -> sendToDrive(r)
                     5 -> changeClass(r)
                     6 -> delete(r)
+                    7 -> quickMail(r)
                 }
                 true
             }
@@ -363,7 +414,12 @@ class MainActivity : AppCompatActivity() {
             val r = shown[position]
             h.title.text = r.name
             val pages = if (r.profile == Profile.EXAM && r.pageCount == 2) "Ön + Arka" else "${r.pageCount} sayfa"
-            h.subtitle.text = "${r.cls}  ·  $pages  ·  ${dateFmt.format(Date(r.createdAt))}"
+            val drive = when {
+                r.driveDone -> "  ·  Drive ✓"
+                r.driveError != null -> "  ·  Drive ✗"
+                else -> ""
+            }
+            h.subtitle.text = "${r.cls}  ·  $pages  ·  ${dateFmt.format(Date(r.createdAt))}$drive"
             val tf = RecordStore.thumbFile(this@MainActivity, r.id)
             if (tf.exists()) h.thumb.setImageBitmap(BitmapFactory.decodeFile(tf.path))
             else h.thumb.setImageResource(R.drawable.ic_document_scanner)

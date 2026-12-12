@@ -1,6 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <PreferenceCategory app:title="Genel">
+        <ListPreference
+            app:key="theme"
+            app:title="Tema"
+            app:entries="@array/theme_entries"
+            app:entryValues="@array/theme_values"
+            app:defaultValue="system"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            app:key="name_pattern"
+            app:title="Yeni tarama adı"
+            app:entries="@array/name_entries"
+            app:entryValues="@array/name_values"
+            app:defaultValue="{tur}_{sinif}_{tarih}_{saat}"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="Google Tarayıcı">
         <ListPreference
             app:key="scanner_mode"
@@ -17,7 +34,7 @@
         <Preference
             app:key="smart_note"
             app:selectable="false"
-            app:summary="Not: Google Tarayıcı'da flaş ve otomatik çekim her açılışta Google'ın varsayılanıyla başlar. Tam kontrol için Sürekli Tarama'yı kullanın." />
+            app:summary="Not: Google Tarayıcı\'da flaş ve otomatik çekim her açılışta Google\'ın varsayılanıyla başlar. Tam kontrol için Sürekli Tarama\'yı kullanın." />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Sürekli Tarama (uygulamanın kamerası)">
@@ -80,6 +97,56 @@
             app:entryValues="@array/pdf_page_values"
             app:defaultValue="a4"
             app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Google Drive">
+        <Preference
+            app:key="drive_connect"
+            app:title="Drive hesabını bağla"
+            app:summary="Bağlı değil" />
+        <SwitchPreferenceCompat
+            app:key="drive_auto"
+            app:title="Kaydedince Drive\'a yükle"
+            app:summary="Her taramanın PDF\'i kendiliğinden Drive\'a gider"
+            app:defaultValue="false" />
+        <SwitchPreferenceCompat
+            app:key="drive_images"
+            app:title="Resimleri de yükle"
+            app:summary="PDF\'in yanında JPEG sayfaları da yüklenir"
+            app:defaultValue="false" />
+        <EditTextPreference
+            app:key="drive_folder"
+            app:title="Drive klasörü"
+            app:dialogMessage="Taramalar bu klasörün içinde sınıf klasörlerine yüklenir."
+            app:defaultValue="Belge Tarayıcı"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Hızlı posta">
+        <EditTextPreference
+            app:key="quick_email"
+            app:title="E-posta adresi"
+            app:dialogMessage="Taramanın menüsündeki «Hızlı posta» PDF\'i bu adrese hazırlar."
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:key="quick_message"
+            app:title="İleti metni"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            app:key="quick_date"
+            app:title="Konuya tarih ekle"
+            app:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Yedek">
+        <Preference
+            app:key="backup_save"
+            app:title="Yedek kaydet"
+            app:summary="Tüm taramalar ve ayarlar tek ZIP dosyasına. Kaydetme ekranında Drive\'ı seçerseniz yedek Drive\'a gider." />
+        <Preference
+            app:key="backup_restore"
+            app:title="Yedeği geri yükle"
+            app:summary="ZIP yedeğini seçin; telefonda olmayan taramalar geri gelir, var olanlar atlanır." />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Sınıflar">

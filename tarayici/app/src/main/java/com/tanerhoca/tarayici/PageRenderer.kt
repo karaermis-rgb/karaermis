@@ -25,6 +25,7 @@ object PageRenderer {
         return when (p.filter) {
             PageFilter.GRAY -> ImageTools.toGray(b)
             PageFilter.BW -> blackWhite(b)
+            PageFilter.WHITEBOARD -> whiteboard(b)
             PageFilter.ORIGINAL -> b
         }
     }
@@ -51,6 +52,41 @@ object PageRenderer {
             return res
         } finally {
             rgba.release(); rgb.release(); small.release(); bg.release(); out.release()
+        }
+    }
+
+    /**
+     * Beyaz tahta: gri zemin ve ışık yansıması beyaza çekilir (kalın kalem izleri silinmesin diye
+     * arka plan daha geniş pencereyle tahmin edilir), sonra kontrast ve renk doygunluğu artırılır.
+     */
+    fun whiteboard(src: Bitmap): Bitmap {
+        val rgba = Mat(); val rgb = Mat(); val small = Mat(); val bg = Mat(); val out = Mat(); val hsv = Mat()
+        try {
+            Utils.bitmapToMat(src, rgba)
+            Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
+            val s = min(1.0, 400.0 / max(rgb.cols(), rgb.rows()))
+            Imgproc.resize(rgb, small, Size(), s, s, Imgproc.INTER_AREA)
+            Imgproc.dilate(small, bg, Mat.ones(11, 11, CvType.CV_8U))
+            Imgproc.medianBlur(bg, bg, 31)
+            Imgproc.resize(bg, bg, rgb.size(), 0.0, 0.0, Imgproc.INTER_LINEAR)
+            Core.divide(rgb, bg, out, 255.0)
+            // Düzeyler: 32 altı siyah, 230 üstü tam beyaz.
+            out.convertTo(out, -1, 255.0 / (230 - 32), -32 * 255.0 / (230 - 32))
+            // Kalem renklerini canlandır.
+            Imgproc.cvtColor(out, hsv, Imgproc.COLOR_RGB2HSV)
+            val ch = ArrayList<Mat>()
+            Core.split(hsv, ch)
+            ch[1].convertTo(ch[1], -1, 1.8, 0.0)
+            Core.merge(ch, hsv)
+            ch.forEach { it.release() }
+            Imgproc.cvtColor(hsv, out, Imgproc.COLOR_HSV2RGB)
+            Imgproc.cvtColor(out, rgba, Imgproc.COLOR_RGB2RGBA)
+            val res = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+            Utils.matToBitmap(rgba, res)
+            src.recycle()
+            return res
+        } finally {
+            rgba.release(); rgb.release(); small.release(); bg.release(); out.release(); hsv.release()
         }
     }
 

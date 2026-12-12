@@ -3,6 +3,7 @@ package com.tanerhoca.tarayici
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
@@ -22,16 +23,43 @@ class DetectionOverlay @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         style = Paint.Style.STROKE; strokeWidth = 3 * density; strokeJoin = Paint.Join.ROUND
     }
 
+    /** Kitap modu: kitabı yatık tutmak için ortada kesikli çizgi ve 1 / 2 işaretleri. */
+    var bookGuide = false
+        set(v) { field = v; invalidate() }
+
+    private val guideColor = Color.rgb(156, 39, 176)
+    private val dash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4 * density; color = guideColor
+        pathEffect = DashPathEffect(floatArrayOf(14 * density, 10 * density), 0f)
+    }
+    private val digit = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = guideColor; alpha = 170; textSize = 96 * density; textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+    }
+
     fun show(c: FloatArray?, l: Look) {
         corners = c; look = l; invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
-        val c = corners ?: return
         // Önizleme 3:4 oranında ve görünüme ortalanmış (fitCenter) çizilir.
         val vw = width.toFloat(); val vh = height.toFloat()
         val (cw, ch) = if (vw / vh > 3f / 4f) vh * 3f / 4f to vh else vw to vw * 4f / 3f
         val left = (vw - cw) / 2; val top = (vh - ch) / 2
+
+        if (bookGuide) {
+            val midY = top + ch / 2
+            canvas.drawLine(left, midY, left + cw, midY, dash)
+            // Rakamlar kitapla birlikte yatık (90° sağa dönük) çizilir.
+            for ((label, y) in listOf("1" to top + ch / 4, "2" to top + ch * 3 / 4)) {
+                canvas.save()
+                canvas.rotate(90f, left + cw / 2, y)
+                canvas.drawText(label, left + cw / 2, y - (digit.descent() + digit.ascent()) / 2, digit)
+                canvas.restore()
+            }
+        }
+
+        val c = corners ?: return
 
         val path = Path()
         for (i in 0 until 4) {

@@ -35,7 +35,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:minHeight="56dp"
-                android:text="Sürekli Tarama"
+                android:text="Sürekli"
                 android:textSize="16sp" />
 
             <Button
@@ -45,7 +45,17 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:minHeight="56dp"
-                android:text="Google Tarayıcı"
+                android:text="Google"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnGallery"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="56dp"
+                android:text="Galeri"
                 android:textSize="16sp" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -93,5 +103,10 @@
             android:id="@+id/btnMulti"
             style="@style/ProfileButton"
             android:text="Çok Sayfalı Belge" />
+
+        <Button
+            android:id="@+id/btnBook"
+            style="@style/ProfileButton"
+            android:text="Kitap (çift sayfa)" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>
